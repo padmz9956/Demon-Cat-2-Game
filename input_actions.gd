@@ -1,0 +1,90 @@
+extends Node
+## Central input map for Demon Cat 3D.
+##
+## Registered as an autoload (Project Settings -> Autoload), so it runs once at
+## startup and every scene shares the same actions.
+##
+## Keyboard                                     Xbox-style pad
+##   move_*  WASD                                  left stick
+##   look_*  arrow keys                            right stick
+##   jump    Space                                 A        (press again in the air = double jump)
+##   attack  X                                     X
+##
+## Nothing is created twice: an action that already exists (for example one you
+## add by hand in Project Settings -> Input Map) is left exactly as it is.
+
+const DEADZONE := 0.25
+
+
+func _ready() -> void:
+	_setup_gameplay()
+	_setup_menu_stick()
+
+
+func _setup_gameplay() -> void:
+	# Moving the player: WASD / left stick.
+	_action(&"move_left", [_key(KEY_A), _stick(JOY_AXIS_LEFT_X, -1.0)])
+	_action(&"move_right", [_key(KEY_D), _stick(JOY_AXIS_LEFT_X, 1.0)])
+	_action(&"move_forward", [_key(KEY_W), _stick(JOY_AXIS_LEFT_Y, -1.0)])
+	_action(&"move_back", [_key(KEY_S), _stick(JOY_AXIS_LEFT_Y, 1.0)])
+
+	# Moving the camera: arrow keys / right stick.
+	_action(&"look_left", [_key(KEY_LEFT), _stick(JOY_AXIS_RIGHT_X, -1.0)])
+	_action(&"look_right", [_key(KEY_RIGHT), _stick(JOY_AXIS_RIGHT_X, 1.0)])
+	_action(&"look_up", [_key(KEY_UP), _stick(JOY_AXIS_RIGHT_Y, -1.0)])
+	_action(&"look_down", [_key(KEY_DOWN), _stick(JOY_AXIS_RIGHT_Y, 1.0)])
+
+	# Jump and attack. Double jump is not a separate action: the player script
+	# counts jump presses while airborne and allows one extra.
+	_action(&"jump", [_key(KEY_SPACE), _button(JOY_BUTTON_A)])
+	_action(&"attack", [_key(KEY_X), _button(JOY_BUTTON_X)])
+
+
+## Godot's built-in ui_* actions already cover the D-pad and A/B, which is what
+## moves focus between menu buttons. This only adds the left stick, and only if
+## that axis is not already bound there.
+func _setup_menu_stick() -> void:
+	_add_stick_to(&"ui_up", JOY_AXIS_LEFT_Y, -1.0)
+	_add_stick_to(&"ui_down", JOY_AXIS_LEFT_Y, 1.0)
+	_add_stick_to(&"ui_left", JOY_AXIS_LEFT_X, -1.0)
+	_add_stick_to(&"ui_right", JOY_AXIS_LEFT_X, 1.0)
+
+
+# ------------------------------------------------------------------ helpers --
+
+func _action(action: StringName, events: Array) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action, DEADZONE)
+	for event in events:
+		InputMap.action_add_event(action, event)
+
+
+func _add_stick_to(action: StringName, axis: JoyAxis, value: float) -> void:
+	if not InputMap.has_action(action):
+		return
+	for event in InputMap.action_get_events(action):
+		if event is InputEventJoypadMotion:
+			var motion := event as InputEventJoypadMotion
+			if motion.axis == axis and signf(motion.axis_value) == signf(value):
+				return
+	InputMap.action_add_event(action, _stick(axis, value))
+
+
+func _key(code: Key) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	return event
+
+
+func _button(button: JoyButton) -> InputEventJoypadButton:
+	var event := InputEventJoypadButton.new()
+	event.button_index = button
+	return event
+
+
+func _stick(axis: JoyAxis, value: float) -> InputEventJoypadMotion:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	return event
