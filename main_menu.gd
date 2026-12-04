@@ -505,7 +505,6 @@ func _build_cat() -> void:
 	var red := Color(0.85, 0.1, 0.1)
 
 	# Option presets.
-	var big := {"outline_width": 4.0}
 	var mid := {"outline_width": 3.0}
 	var small := {"outline_width": 2.0}
 	var plain := {"outline": false, "rim_strength": 0.0}
