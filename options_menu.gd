@@ -58,6 +58,9 @@ func _ready() -> void:
 	_layout_tab.grab_focus()
 
 	# Fade in from black, continuing the fade the main menu does on the way out.
+	# The scene itself starts with a clear Fade: if this script ever fails to
+	# load, the screen is plain but readable instead of solid black.
+	_fade.modulate.a = 1.0
 	create_tween().tween_property(_fade, "modulate:a", 0.0, 0.5)
 
 

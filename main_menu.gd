@@ -213,7 +213,7 @@ func _on_options_pressed() -> void:
 		await _fade_out()
 		get_tree().change_scene_to_file(options_scene_path)
 	else:
-		_show_toast("Options coming soon... the mice are still negotiating.")
+		_show_toast("Options screen not found: %s" % options_scene_path)
 
 
 func _on_exit_pressed() -> void:

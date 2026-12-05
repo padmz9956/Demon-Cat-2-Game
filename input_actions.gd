@@ -19,6 +19,7 @@ const DEADZONE := 0.25
 func _ready() -> void:
 	_setup_gameplay()
 	_setup_menu_stick()
+	_setup_menu_buttons()
 
 
 func _setup_gameplay() -> void:
@@ -40,14 +41,21 @@ func _setup_gameplay() -> void:
 	_action(&"attack", [_key(KEY_X), _button(JOY_BUTTON_X)])
 
 
-## Godot's built-in ui_* actions already cover the D-pad and A/B, which is what
-## moves focus between menu buttons. This only adds the left stick, and only if
-## that axis is not already bound there.
+## Menu focus navigation: the D-pad is part of Godot's built-in ui_up/down/
+## left/right, so this only adds the left stick, and only if that axis is not
+## already bound there.
 func _setup_menu_stick() -> void:
 	_add_stick_to(&"ui_up", JOY_AXIS_LEFT_Y, -1.0)
 	_add_stick_to(&"ui_down", JOY_AXIS_LEFT_Y, 1.0)
 	_add_stick_to(&"ui_left", JOY_AXIS_LEFT_X, -1.0)
 	_add_stick_to(&"ui_right", JOY_AXIS_LEFT_X, 1.0)
+
+
+## The pad's A/B are the menu's accept and back. Godot's built-in ui_accept and
+## ui_cancel do not always carry the pad buttons, so they are added here.
+func _setup_menu_buttons() -> void:
+	_add_button_to(&"ui_accept", JOY_BUTTON_A)
+	_add_button_to(&"ui_cancel", JOY_BUTTON_B)
 
 
 # ------------------------------------------------------------------ helpers --
@@ -58,6 +66,15 @@ func _action(action: StringName, events: Array) -> void:
 	InputMap.add_action(action, DEADZONE)
 	for event in events:
 		InputMap.action_add_event(action, event)
+
+
+func _add_button_to(action: StringName, button: JoyButton) -> void:
+	if not InputMap.has_action(action):
+		return
+	for event in InputMap.action_get_events(action):
+		if event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == button:
+			return
+	InputMap.action_add_event(action, _button(button))
 
 
 func _add_stick_to(action: StringName, axis: JoyAxis, value: float) -> void:
