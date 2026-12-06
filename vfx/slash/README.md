@@ -40,11 +40,10 @@ func _build_slash() -> void:                 # once, in _ready()
     add_child(_slash)
     _slash.top_level = true                  # world space: stays where swung
 
-func _play_slash() -> void:                  # on each strike
-    var forward := _mittens.global_basis.z.normalized()
-    var at := _mittens.to_global(Vector3(0.0, CLAW_Y, 0.35))
-    _slash.plane_roll_deg = 0.0 if _strike_side == 0 else 180.0   # mirror paws
-    _slash.play(at, forward)
+func _strike() -> void:                      # when the paw is out
+    _slash.play(_mittens.to_global(Vector3(0.0, CLAW_Y, 0.35)),
+        _mittens.global_basis.z.normalized(),
+        _strike_side != 0)                      # left paw mirrors the sweep
 ```
 
 The claw preset's `arc_radius` is `1.8`, the same as `CLAW_REACH`, so the arc
@@ -85,9 +84,12 @@ slash.play(at, dir)          # reset() is called for you
 slash.reset()                # when it goes back in the pool
 ```
 
-`play(at, direction)` places and orients the effect: its local +X is the attack
-direction, local +Y is up, and `plane_tilt_deg` rolls the crescent around the
-direction - 0 = vertical, 90 = horizontal, 45 = diagonal. Rotation and scale are
+`play(at, direction, mirrored = false)` places and orients the effect: its local
++X is the attack direction, local +Y is up, and `plane_tilt_deg` rolls the
+crescent around the direction - 0 = vertical, 90 = horizontal, 45 = diagonal.
+`mirrored` swaps which tip leads: the arc stays in front, but paints from the
+other side, for alternating combos. It is an argument, not a node property, so
+a pooled effect can never carry it over into someone else's swing. Rotation and scale are
 randomised per use when `random_variation` is on. `finished` is emitted when the
 whole effect has played out; `is_playing()` says whether it is mid-swing.
 
@@ -108,7 +110,7 @@ whole effect has played out; `is_playing()` says whether it is mid-swing.
 
 | preset | look | tilt | notes |
 |---|---|---|---|
-| Claw | warm gold, short | 65 | the game's swipe: 1.8 m reach, 0.4 s, diagonal, mirrored per paw |
+| Claw | warm gold, short | 65 | the game's swipe: 1.8 m reach, 0.4 s, diagonal, paws sweep opposite ways |
 | Fire | orange, thick, wide | 45 | distortion on, 0.46 s, noisy streaks |
 | Ice | cyan-white, thin, long | 0 | 135° arc, 2.1 m reach, fast 0.08 s sweep |
 | Shadow | violet, heavy, ragged | 45 | 200° arc, 0.5 s, distortion, more random tilt |

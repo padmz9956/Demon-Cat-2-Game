@@ -16,6 +16,7 @@ extends CharacterBody3D
 ##   Camera   Right stick         Arrow keys
 ##   Jump     A                   Space    (again in the air = double jump)
 ##   Attack   X                   X
+##   Interact Y                   E
 ##
 ## The jump, double jump and strike are sent as signals; the look and move
 ## lines read has_looked() and has_walked() back instead, because turning
@@ -213,9 +214,12 @@ func _on_strike_finished() -> void:
 
 # --------------------------------------------------------------- claw strike --
 
-## The moment the paw is out: sweep the claw box and draw the slash.
+## The moment the paw is out: draw the slash and sweep the claw box.
 func _strike() -> void:
-	_play_slash()
+	# In front of him, along the same +Z the claw box sweeps; the left paw
+	# mirrors the sweep so the two swings cut opposite ways.
+	_slash.play(_mittens.to_global(Vector3(0.0, CLAW_Y, 0.35)),
+		_mittens.global_basis.z.normalized(), _strike_side != 0)
 	for target in _claw_targets():
 		struck.emit(target)
 
@@ -250,17 +254,6 @@ func _build_slash() -> void:
 	# Its own world space: the arc stays where it was swung, even if the cat
 	# keeps sliding forward underneath it.
 	_slash.top_level = true
-
-
-## Swing the arc out of the striking paw, along the direction the hitbox
-## sweeps (his +Z). Rolling it 180 degrees per paw mirrors the two swipes.
-func _play_slash() -> void:
-	if _slash == null:
-		return
-	var forward := _mittens.global_basis.z.normalized()
-	var at := _mittens.to_global(Vector3(0.0, CLAW_Y, 0.35))
-	_slash.plane_roll_deg = 0.0 if _strike_side == 0 else 180.0
-	_slash.play(at, forward)
 
 
 # --------------------------------------------------------------- animation --

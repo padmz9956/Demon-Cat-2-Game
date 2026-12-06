@@ -121,8 +121,12 @@ func _build() -> void:
 			arm_r = shoulder
 
 	# --- Head ------------------------------------------------------------------
-	_kit.add_toon(self, _kit.sphere(0.45), ORANGE, Vector3(0, 1.55, 0.15), Vector3.ZERO,
-		Vector3(1.15, 1.0, 1.0), {"outline_width": 4.0, "stripe": head_stripes})
+	# Its centre, radii and shape are reused below to plant the ears exactly on
+	# the skull instead of hovering near it.
+	var head_at := Vector3(0, 1.55, 0.15)
+	var head_scale := Vector3(1.15, 1.0, 1.0)
+	_kit.add_toon(self, _kit.sphere(0.45), ORANGE, head_at, Vector3.ZERO, head_scale,
+		{"outline_width": 4.0, "stripe": head_stripes})
 
 	# Muzzle puffs, chin, nose and a little grin.
 	for side in [-1, 1]:
@@ -134,13 +138,39 @@ func _build() -> void:
 	_kit.add_toon(self, _kit.box(0.02, 0.05, 0.02), black, Vector3(0, 1.47, 0.625), Vector3.ZERO, Vector3.ONE, plain)
 
 	for side in [-1, 1]:
-		# Ears: orange outer, pink inner, dark tip.
-		_kit.add_toon(self, _kit.cyl(0.0, 0.17, 0.38), ORANGE, Vector3(side * 0.33, 2.05, 0.0),
-			Vector3(0, 0, -side * 18), Vector3.ONE, mid)
-		_kit.add_toon(self, _kit.cyl(0.0, 0.1, 0.28), pink, Vector3(side * 0.33, 2.03, 0.07),
-			Vector3(0, 0, -side * 18), Vector3.ONE, plain)
-		_kit.add_toon(self, _kit.cyl(0.0, 0.055, 0.1), DARK_ORANGE.darkened(0.3), Vector3(side * 0.385, 2.2, 0.0),
-			Vector3(0, 0, -side * 18), Vector3.ONE, plain)
+		# Ears: a thin, tapered shell with a rounded apex, not a spike. Each ear is
+		# planted on the head's surface and leans along the surface normal, with its
+		# base sunk a little into the skull, so the rim cannot float over the curve
+		# and open a gap. The cup's top radius equals the tip sphere's radius, so the
+		# two meet tangentially and read as one continuous curve.
+		var radii := head_scale * 0.45
+		var dir := Vector3(side * 0.55, 1.0, -0.10)  # up and a touch behind the eyes
+		var reach := 1.0 / sqrt(
+			pow(dir.x / radii.x, 2) + pow(dir.y / radii.y, 2) + pow(dir.z / radii.z, 2))
+		var on_head := head_at + dir * reach
+		var normal := Vector3(dir.x / (radii.x * radii.x),
+			dir.y / (radii.y * radii.y), dir.z / (radii.z * radii.z)).normalized()
+		var pivot := on_head - normal * 0.045  # bury the flat base in the skull
+		var across := (Vector3.RIGHT - normal * normal.dot(Vector3.RIGHT)).normalized()
+
+		var ear := Node3D.new()
+		ear.name = "EarL" if side < 0 else "EarR"
+		ear.transform = Transform3D(Basis(across, normal, across.cross(normal)), pivot)
+		add_child(ear)
+
+		# Outer shell: flattened front to back (z 0.5) so it is a cup, not a horn.
+		_kit.add_toon(ear, _kit.cyl(0.075, 0.175, 0.27), ORANGE, Vector3(0, 0.135, 0),
+			Vector3.ZERO, Vector3(1.0, 1.0, 0.5), mid)
+
+		# The rounded apex doubles as the dark tip: its radius matches the cone's
+		# top, so the silhouette is one continuous curve with a clean colour break
+		# instead of a separate spike sitting on a point.
+		_kit.add_toon(ear, _kit.sphere(0.075), DARK_ORANGE.darkened(0.3), Vector3(0, 0.27, 0),
+			Vector3.ZERO, Vector3(1.0, 1.0, 0.5), mid)
+
+		# Inner ear: a soft pink pad set into the front of the cup.
+		_kit.add_toon(ear, _kit.sphere(0.1), pink, Vector3(0, 0.085, 0.06),
+			Vector3.ZERO, Vector3(0.82, 1.15, 0.38), plain)
 
 		# Horns.
 		_kit.add_toon(self, _kit.cyl(0.0, 0.07, 0.36), red, Vector3(side * 0.14, 2.1, 0.22),

@@ -26,6 +26,7 @@ const BINDINGS := [
 	["Jump", "A", "Space"],
 	["Double jump", "A again in the air", "Space again in the air"],
 	["Attack", "X", "X"],
+	["Interact", "Y", "E"],
 	["Menu: move", "D-pad or Left stick", "Arrow keys"],
 	["Menu: select", "A", "Enter or Space"],
 	["Menu: back", "B", "Esc"],

@@ -6,6 +6,8 @@ extends Node3D
 ## so there are no textures, meshes or materials to import: drop the folder into
 ## a project and it works. `play(at, direction)` orients it and runs the whole
 ## effect; `reset()` returns it to a clean state so a pooled copy can replay.
+## `play(..., mirrored)` keeps the arc in front but paints it from the other
+## tip, which is how Mittens' two paws cut opposite ways.
 ##
 ## Layers:
 ##   1. main arc      - crescent mesh, additive shader, sweeping dissolve
@@ -45,8 +47,6 @@ const DISTORT_SHADER := preload("res://vfx/slash/slash_distortion.gdshader")
 @export_range(8, 128, 1) var segments := 64
 ## Roll of the slash plane around the attack direction: 0 vertical, 90 horizontal.
 @export_range(-180.0, 180.0, 1.0) var plane_tilt_deg := 0.0
-## Spin of the crescent inside its own plane.
-@export_range(-180.0, 180.0, 1.0) var plane_roll_deg := 0.0
 
 @export_group("Timing")
 ## Total lifetime in seconds, wind-up and fade included.
@@ -107,26 +107,27 @@ func _ready() -> void:
 # ------------------------------------------------------------------- public --
 
 ## Orient the slash at `at` along `direction` and play it from the start.
-func play(at: Vector3, direction: Vector3) -> void:
-	reset()
+## `mirrored` swaps which tip leads, so the sweep cuts the other way while the
+## arc still points along `direction`.
+func play(at: Vector3, direction: Vector3, mirrored: bool = false) -> void:
 	if _arc == null:
-		return
-	_place(at, direction)
+		return  # not in the tree yet: _ready() builds the layers
+	reset()
+	_place(at, direction, mirrored)
 	_apply_params()
 
 	_active = true
 	visible = true
 
-	# Starting state: the arc is painted out, everything hidden.
-	_set_arc_progress(0.0)
+	# reset() zeroed the arc and trail; paint them back in.
 	_set_arc_fade(1.0)
-	_set_trail_progress(0.0)
 	_set_trail_fade(1.0)
 	_set_flash_fade(0.0)
 	_set_ring_fade(0.0)
 	_set_distort_fade(0.0)
 	_visual.scale = Vector3.ONE * 0.88
 
+	var sweep_end := windup + sweep_time
 	# Fade windows are chosen so the last track ends exactly at `duration`:
 	# the trail starts earlier than the arc and therefore fades for longer.
 	var fade_t := maxf(duration - windup - sweep_time, 0.04)
@@ -134,14 +135,13 @@ func play(at: Vector3, direction: Vector3) -> void:
 	_tween = create_tween().set_parallel(true)
 
 	# --- main arc: pop, fast sweep, short hold, fade -------------------------
-	_tween.tween_property(_visual, "scale", Vector3.ONE * 1.05, windup + sweep_time)\
+	_tween.tween_property(_visual, "scale", Vector3.ONE * 1.05, sweep_end)\
 		.set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	_tween.tween_property(_visual, "scale", Vector3.ONE, fade_t)\
-		.set_delay(windup + sweep_time).set_trans(Tween.TRANS_SINE)
+		.set_delay(sweep_end).set_trans(Tween.TRANS_SINE)
 	_tween.tween_method(_set_arc_progress, 0.0, 1.0, sweep_time)\
 		.set_delay(windup).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	_tween.tween_method(_set_arc_fade, 1.0, 0.0, fade_t)\
-		.set_delay(windup + sweep_time)
+	_tween.tween_method(_set_arc_fade, 1.0, 0.0, fade_t).set_delay(sweep_end)
 
 	# --- trail: a beat behind, fades slower ----------------------------------
 	_trail.visible = use_trail
@@ -175,7 +175,7 @@ func play(at: Vector3, direction: Vector3) -> void:
 		_set_distort_fade(0.0)
 		_tween.tween_method(_set_distort_fade, 0.0, 1.0, sweep_time).set_delay(windup)
 		_tween.tween_method(_set_distort_fade, 1.0, 0.0, fade_t)\
-			.set_delay(windup + sweep_time)
+			.set_delay(sweep_end)
 
 	# --- light pop ------------------------------------------------------------
 	if use_light:
@@ -245,12 +245,12 @@ func _build() -> void:
 
 	_arc_mat = ShaderMaterial.new()
 	_arc_mat.shader = ARC_SHADER
-	_arc = _make_mesh("Arc", _arc_mat)
+	_arc = _make_layer("Arc", _arc_mat)
 	_visual.add_child(_arc)
 
 	_trail_mat = ShaderMaterial.new()
 	_trail_mat.shader = TRAIL_SHADER
-	_trail = _make_mesh("Trail", _trail_mat)
+	_trail = _make_layer("Trail", _trail_mat)
 	_visual.add_child(_trail)
 
 	_flash_mat = ShaderMaterial.new()
@@ -266,8 +266,7 @@ func _build() -> void:
 	_distort_mat = ShaderMaterial.new()
 	_distort_mat.shader = DISTORT_SHADER
 	_distort = _make_quad("Distortion", _distort_mat)
-	_distort.extra_cull_margin = 4.0
-	_distort.visible = false
+	_distort.extra_cull_margin = 4.0  # a screen-wide quad is culled early
 	add_child(_distort)
 
 	_build_sparks()
@@ -282,7 +281,7 @@ func _build() -> void:
 	rebuild()
 
 
-func _make_mesh(node_name: String, mat: ShaderMaterial) -> MeshInstance3D:
+func _make_layer(node_name: String, mat: ShaderMaterial) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
 	mi.material_override = mat
@@ -291,14 +290,10 @@ func _make_mesh(node_name: String, mat: ShaderMaterial) -> MeshInstance3D:
 	return mi
 
 
+## A billboarded quad: rebuild() sizes it, the shader gives it its look.
 func _make_quad(node_name: String, mat: ShaderMaterial) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.name = node_name
+	var mi := _make_layer(node_name, mat)
 	mi.mesh = QuadMesh.new()
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.extra_cull_margin = 2.0
-	mi.visible = false
 	return mi
 
 
@@ -400,7 +395,7 @@ func _build_arc_mesh(angle_deg: float, radius: float, thickness: float) -> Array
 
 ## Place and turn the effect: local +X is the attack direction, local +Y is up,
 ## then plane_tilt_deg rolls the crescent around that direction.
-func _place(at: Vector3, direction: Vector3) -> void:
+func _place(at: Vector3, direction: Vector3, mirrored: bool) -> void:
 	var fwd := direction
 	if fwd.is_zero_approx():
 		fwd = Vector3.FORWARD
@@ -414,10 +409,13 @@ func _place(at: Vector3, direction: Vector3) -> void:
 	var flat_up := side.cross(fwd).normalized()
 	basis = Basis(fwd, flat_up, side)
 
-	rotate_object_local(Vector3.RIGHT, deg_to_rad(plane_tilt_deg))
-	rotate_object_local(Vector3.BACK, deg_to_rad(plane_roll_deg))
+	# Half a turn about the attack axis keeps the crescent in front - it is
+	# symmetric about that axis - while swapping which tip leads, so `progress`
+	# paints it from the other side.
+	var tilt := plane_tilt_deg + (180.0 if mirrored else 0.0)
+	rotate_object_local(Vector3.RIGHT, deg_to_rad(tilt))
 
-	scale = Vector3.ONE
+	# reset() left him at scale one; variation only ever replaces that.
 	if random_variation:
 		rotate_object_local(Vector3.RIGHT, deg_to_rad(_rng.randf_range(-random_tilt, random_tilt)))
 		scale = Vector3.ONE * _rng.randf_range(1.0 - random_scale, 1.0 + random_scale)

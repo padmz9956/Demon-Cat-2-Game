@@ -1,3 +1,4 @@
+class_name Game
 extends Node3D
 ## Demon Cat 3D - the first playable level.
 ##
@@ -9,8 +10,13 @@ extends Node3D
 ## The player is player.tscn, tutorial.gd teaches the controls and
 ## pause_menu.gd holds Esc / Start.
 ##
+## The room is played twice. Phase 1 teaches the controls and then asks for the
+## TV; using it (Y / E) fades to black and reloads this scene as phase 2, the
+## same room with two holy mice wandering it. `phase` is a static so it survives
+## that reload, and main_menu.gd sets it back to 1 for a new run.
+##
 ## Files: game.gd, game.tscn, player.gd, player.tscn, tutorial.gd, mittens.gd,
-## mittens.tscn and the shared toon kit.
+## mittens.tscn, enemy_mouse.gd, enemy_mouse.tscn and the shared toon kit.
 
 const ToonKit := preload("res://toon_kit.gd")
 
@@ -22,7 +28,20 @@ const WOOD := Color(0.55, 0.33, 0.18)
 const TEAL := Color(0.2, 0.55, 0.6)
 const GOLD := Color(1.0, 0.78, 0.2)
 
+const TV_SPOT := Vector3(0.0, 0.0, -HALL_Z + 2.4)  # floor in front of the TV
+const TV_REACH := 3.0                              # how close the cat must stand
+const FADE_TIME := 0.6
+const MOUSE_SCENE := preload("res://enemy_mouse.tscn")
+
+## 1: controls tutorial and the TV. 2: the same room with the mice in it.
+static var phase := 1
+
 var _kit := ToonKit.new()
+var _fade: ColorRect
+var _fade_tween: Tween
+var _tutorial: Tutorial
+var _awaiting_tv := false
+var _changing := false
 
 @onready var _player: Player = $Player
 @onready var _env: WorldEnvironment = $WorldEnvironment
@@ -45,10 +64,15 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "Hud"
 	add_child(layer)
-	var tutorial := Tutorial.new()
-	tutorial.name = "Tutorial"
-	layer.add_child(tutorial)
-	tutorial.start(_player)
+
+	if phase <= 1:
+		_tutorial = Tutorial.new()
+		_tutorial.name = "Tutorial"
+		layer.add_child(_tutorial)
+		_tutorial.finished.connect(_ask_for_tv)
+		_tutorial.start(_player)
+	else:
+		_spawn_mice()
 
 
 # ------------------------------------------------------------- environment --
@@ -75,14 +99,73 @@ func _fade_in() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "FadeLayer"
 	add_child(layer)
-	var fade := ColorRect.new()
-	fade.name = "Fade"
-	fade.color = Color(0, 0, 0)
-	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(fade)
-	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	fade.modulate.a = 1.0
-	create_tween().tween_property(fade, "modulate:a", 0.0, 0.7)
+	_fade = ColorRect.new()
+	_fade.name = "Fade"
+	_fade.color = Color(0, 0, 0)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_fade)
+	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fade.modulate.a = 1.0
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(_fade, "modulate:a", 0.0, 0.7)
+
+
+## Fade to black and wait for it, so the scene can be swapped behind it.
+func _fade_out() -> void:
+	if _fade_tween != null and _fade_tween.is_valid():
+		_fade_tween.kill()
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(_fade, "modulate:a", 1.0, FADE_TIME)
+	await _fade_tween.finished
+
+
+# -------------------------------------------------------------- the two phases --
+
+## The control lines are over (or were skipped): ask for the TV in the same style.
+func _ask_for_tv() -> void:
+	_awaiting_tv = true
+	await get_tree().create_timer(0.5).timeout
+	if not is_inside_tree() or _tutorial == null:
+		return
+	_tutorial.prompt("Interact with the TV to continue: Y button - or the E key")
+
+
+func _process(_delta: float) -> void:
+	if not _awaiting_tv or _changing or _player == null:
+		return
+	if Input.is_action_just_pressed(&"interact") and _can_use_tv():
+		_enter_phase_two()
+
+
+## Whether the cat is standing close enough to the TV to use it.
+func _can_use_tv() -> bool:
+	var off := Vector2(_player.global_position.x - TV_SPOT.x, _player.global_position.z - TV_SPOT.z)
+	return off.length() <= TV_REACH
+
+
+## Fade out, then reload the room with the mice in it: the new copy of this
+## scene reads `phase` and builds the second pass instead of the tutorial.
+func _enter_phase_two() -> void:
+	_changing = true
+	if _tutorial != null:
+		_tutorial.clear_prompt()
+	await _fade_out()
+	phase = 2
+	get_tree().reload_current_scene()
+
+
+## The two holy mice that wander the room in phase two.
+func _spawn_mice() -> void:
+	var spots := [Vector3(4.5, 0.0, -3.0), Vector3(-4.5, 0.0, -1.0)]
+	for i in spots.size():
+		# Untyped on purpose: the level must open even on a checkout whose
+		# global script-class cache does not know EnemyMouse yet.
+		var mouse = MOUSE_SCENE.instantiate()
+		mouse.name = "Mouse%d" % (i + 1)
+		mouse.position = spots[i]
+		mouse.robe_index = i
+		mouse.stole_index = i + 1
+		add_child(mouse)
 
 
 # ------------------------------------------------------------------ the room --

@@ -14,6 +14,7 @@ extends Node3D
 const PRESETS := preload("res://vfx/slash/slash_presets.gd")
 
 const TILTS: Array[float] = [90.0, 0.0, 45.0]  # horizontal, vertical, diagonal
+const PLANE_NAMES: Array[String] = ["horizontal", "vertical", "diagonal"]
 const AUTO_INTERVAL := 1.2
 
 var _preset := 0
@@ -195,14 +196,4 @@ func _build_hud() -> void:
 func _update_label() -> void:
 	var auto_text := "on" if _auto else "off"
 	_label.text = "%s slash   plane: %s   auto: %s\nSpace/Click slash   1-4 preset   Tab auto   T plane" % [
-		PRESETS.NAMES[_preset], _plane_name(), auto_text]
-
-
-func _plane_name() -> String:
-	match _tilt:
-		0:
-			return "vertical"
-		1:
-			return "horizontal"
-		_:
-			return "diagonal"
+		PRESETS.NAMES[_preset], PLANE_NAMES[_tilt], auto_text]

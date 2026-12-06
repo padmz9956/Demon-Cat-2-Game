@@ -25,6 +25,10 @@ const MITTENS_SCENE := preload("res://mittens.tscn")
 const HOLY_MOUSE_SCENE := preload("res://holy_mouse.tscn")
 const UI_SFX := preload("res://ui_sfx.gd")
 const UI_STYLE := preload("res://ui_style.gd")
+## The level script itself, for the one piece of state a new run resets. Going
+## through the preload rather than the `Game` class name means the menu still
+## parses on a checkout whose global script-class cache has not caught up.
+const GAME_SCRIPT := preload("res://game.gd")
 
 var state: State = State.TITLE
 var camera_z: float = CAM_Z_TITLE  # tweened when the menu opens
@@ -190,6 +194,7 @@ func _on_play_pressed() -> void:
 		_show_toast("Game scene not found: %s" % game_scene_path)
 		return
 	state = State.BUSY
+	GAME_SCRIPT.phase = 1  # a new run starts with the controls tutorial
 	await _fade_out()
 	get_tree().change_scene_to_file(game_scene_path)
 

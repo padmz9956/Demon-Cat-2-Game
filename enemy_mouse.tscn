@@ -1,0 +1,9 @@
+[gd_scene load_steps=2 format=3]
+
+; game.gd spawns two of these in the second pass through the living room.
+; The body and the holy-mouse model are built in enemy_mouse.gd.
+
+[ext_resource type="Script" path="res://enemy_mouse.gd" id="1_enemy"]
+
+[node name="EnemyMouse" type="CharacterBody3D"]
+script = ExtResource("1_enemy")

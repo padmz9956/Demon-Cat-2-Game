@@ -14,7 +14,14 @@ extends Control
 ## Esc / gamepad B dismisses the whole tutorial, for a player who has already
 ## seen it; the line fades and no further lines appear.
 ##
+## When the lines are over - or skipped - `finished` fires and game.gd can hand
+## the player a sticky prompt() (the living room's TV), which stays up until the
+## world answers it and clear_prompt() takes it away.
+##
 ## Files: tutorial.gd, built and started by game.gd.
+
+## Fired when the last control line is done, or the tutorial is dismissed.
+signal finished
 
 const FADE_IN := 0.3
 const FADE_OUT := 0.35
@@ -77,7 +84,24 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Ends the tutorial on the spot: the running line fades and nothing else
 ## comes up, even mid-transition.
 func _dismiss() -> void:
+	if _done:
+		return
 	_done = true
+	create_tween().tween_property(_label, "modulate:a", 0.0, FADE_OUT)
+	finished.emit()
+
+
+## A sticky line in the same style, shown once the steps are over: the player
+## has to do something in the world to answer it, so it never advances itself.
+func prompt(text: String) -> void:
+	_done = true
+	_busy = false
+	_label.text = text
+	create_tween().tween_property(_label, "modulate:a", 1.0, FADE_IN)
+
+
+## Fades the sticky line away once the player has answered it.
+func clear_prompt() -> void:
 	create_tween().tween_property(_label, "modulate:a", 0.0, FADE_OUT)
 
 
@@ -123,6 +147,7 @@ func _advance() -> void:
 		return  # dismissed while this line was fading out
 	if _index + 1 >= STEPS.size():
 		_done = true
+		finished.emit()
 		return
 	await get_tree().create_timer(GAP).timeout
 	_show(_index + 1)

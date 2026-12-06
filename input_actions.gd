@@ -9,6 +9,7 @@ extends Node
 ##   look_*  arrow keys                            right stick
 ##   jump    Space                                 A        (press again in the air = double jump)
 ##   attack  X                                     X
+##   interact E                                    Y
 ##   pause   Esc                                   Start
 ##
 ## Nothing is created twice: an action that already exists (for example one you
@@ -40,6 +41,7 @@ func _setup_gameplay() -> void:
 	# counts jump presses while airborne and allows one extra.
 	_action(&"jump", [_key(KEY_SPACE), _button(JOY_BUTTON_A)])
 	_action(&"attack", [_key(KEY_X), _button(JOY_BUTTON_X)])
+	_action(&"interact", [_key(KEY_E), _button(JOY_BUTTON_Y)])
 
 	# Pause: Esc / Start. Esc is also ui_cancel, which stays the tutorial's
 	# dismissal while it is up; Start only ever pauses.
