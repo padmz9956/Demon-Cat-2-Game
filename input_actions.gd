@@ -9,6 +9,7 @@ extends Node
 ##   look_*  arrow keys                            right stick
 ##   jump    Space                                 A        (press again in the air = double jump)
 ##   attack  X                                     X
+##   pause   Esc                                   Start
 ##
 ## Nothing is created twice: an action that already exists (for example one you
 ## add by hand in Project Settings -> Input Map) is left exactly as it is.
@@ -39,6 +40,10 @@ func _setup_gameplay() -> void:
 	# counts jump presses while airborne and allows one extra.
 	_action(&"jump", [_key(KEY_SPACE), _button(JOY_BUTTON_A)])
 	_action(&"attack", [_key(KEY_X), _button(JOY_BUTTON_X)])
+
+	# Pause: Esc / Start. Esc is also ui_cancel, which stays the tutorial's
+	# dismissal while it is up; Start only ever pauses.
+	_action(&"pause", [_key(KEY_ESCAPE), _button(JOY_BUTTON_START)])
 
 
 ## Menu focus navigation: the D-pad is part of Godot's built-in ui_up/down/

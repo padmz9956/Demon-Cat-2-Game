@@ -1,6 +1,10 @@
 extends Control
 ## Options screen: "Control Layout" and "Audio" tabs, plus a return button.
 ##
+## Return goes to back_scene_path, the main menu by default. The pause menu
+## clears it and shows this screen as its own overlay, so Return just closes
+## it and the pause menu comes back.
+##
 ## Reachable with keyboard or an Xbox-style pad: arrows / left stick move focus,
 ## Enter / Space / A selects, Esc / B goes back.
 ##
@@ -12,8 +16,10 @@ const TAB_IDLE := Color(0.45, 0.14, 0.55)
 const TAB_IDLE_BORDER := Color(0.2, 0.05, 0.25)
 const CREAM := Color(1.0, 0.92, 0.78)
 const DIM := Color(0.72, 0.66, 0.8)
-const MAIN_MENU := "res://main_menu.tscn"
 const UI_SFX := preload("res://ui_sfx.gd")
+
+## Where Return goes; empty means "close me" (the pause menu's overlay).
+@export_file("*.tscn") var back_scene_path: String = "res://main_menu.tscn"
 
 ## Action, gamepad, keyboard. Edit this table if a binding ever changes.
 const BINDINGS := [
@@ -25,6 +31,7 @@ const BINDINGS := [
 	["Menu: move", "D-pad or Left stick", "Arrow keys"],
 	["Menu: select", "A", "Enter or Space"],
 	["Menu: back", "B", "Esc"],
+	["Pause (in a level)", "Start", "Esc"],
 	["Fullscreen", "-", "F11"],
 ]
 
@@ -107,7 +114,10 @@ func _back_to_menu() -> void:
 	var tw := create_tween()
 	tw.tween_property(_fade, "modulate:a", 1.0, 0.35)
 	await tw.finished
-	get_tree().change_scene_to_file(MAIN_MENU)
+	if back_scene_path.is_empty():
+		queue_free()  # the pause menu's overlay: closing it is the way back
+		return
+	get_tree().change_scene_to_file(back_scene_path)
 
 
 # ---------------------------------------------------------------- building --

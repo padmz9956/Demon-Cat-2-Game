@@ -11,6 +11,9 @@ extends Node
 ## inside a note still joins without a click.
 ##
 ## The file is looked up once at boot: add it, then start the game again.
+##
+## A level can call stop() to take the track silent; the menu and the
+## cutscene never call it, so they start it exactly as before.
 
 const TRACK := "res://audio/menu_music.wav"
 const LOOP_SECONDS := 8.0  ## the loop is 0:00-0:08
@@ -38,6 +41,13 @@ func _ready() -> void:
 	_player.play()
 	if OS.is_debug_build():
 		print("MenuMusic: playing %s, looping 0:00-%.0f s." % [TRACK, LOOP_SECONDS])
+
+
+## Stops the track, for a scene that does not want it (game.gd does this).
+func stop() -> void:
+	if _player == null:
+		return
+	_player.stop()
 
 
 ## The raw WAV read as PCM, so the seam can be blended. Godot imports WAVs
