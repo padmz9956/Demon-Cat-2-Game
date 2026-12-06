@@ -20,7 +20,7 @@ vfx/slash/
   slash_trail.gdshader      slower afterimage crescent
   slash_flash.gdshader      billboarded starburst, or shockwave ring (ring = 1)
   slash_distortion.gdshader optional screen-space heat warp
-  slash_presets.gd          Claw / Fire / Ice / Shadow + spawn() helper
+  slash_presets.gd          Claw / Bite / Fire / Ice / Shadow + spawn() helper
   SlashPreview.tscn         tuning scene: presets and planes, no level needed
   slash_preview.gd          builds that stage and handles its input
 ```
@@ -111,13 +111,14 @@ whole effect has played out; `is_playing()` says whether it is mid-swing.
 | preset | look | tilt | notes |
 |---|---|---|---|
 | Claw | warm gold, short | 65 | the game's swipe: 1.8 m reach, 0.4 s, diagonal, paws sweep opposite ways |
+| Bite | holy gold, small and fast | 90 | the mice's bite: 0.85 m reach, 0.3 s, horizontal, so it cannot be mistaken for a claw |
 | Fire | orange, thick, wide | 45 | distortion on, 0.46 s, noisy streaks |
 | Ice | cyan-white, thin, long | 0 | 135° arc, 2.1 m reach, fast 0.08 s sweep |
 | Shadow | violet, heavy, ragged | 45 | 200° arc, 0.5 s, distortion, more random tilt |
 
 ## Looking at `SlashPreview.tscn`
 
-Press F6. The stage autoplays a slash every 1.2 s, cycling the four presets and
+Press F6. The stage autoplays a slash every 1.2 s, cycling the presets and
 the three planes; Space or click also swings, 1-4 pick a preset, Tab toggles
 autoplay, T cycles the plane. Check, in order:
 

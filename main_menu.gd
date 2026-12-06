@@ -194,7 +194,11 @@ func _on_play_pressed() -> void:
 		_show_toast("Game scene not found: %s" % game_scene_path)
 		return
 	state = State.BUSY
-	GAME_SCRIPT.phase = 1  # a new run starts with the controls tutorial
+	# A new run starts at the beginning: the controls tutorial, a full set of
+	# lives, and the HUD still to be earned.
+	GAME_SCRIPT.phase = 1
+	GAME_SCRIPT.lives = GAME_SCRIPT.START_LIVES
+	GAME_SCRIPT.hud_active = false
 	await _fade_out()
 	get_tree().change_scene_to_file(game_scene_path)
 

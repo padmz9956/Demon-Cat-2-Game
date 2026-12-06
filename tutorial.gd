@@ -18,6 +18,11 @@ extends Control
 ## the player a sticky prompt() (the living room's TV), which stays up until the
 ## world answers it and clear_prompt() takes it away.
 ##
+## The room is played twice and the same screen serves both passes: the second
+## one starts ATTACK_STEPS instead, which brings the claw back now that there
+## are holy mice to swing at. Its last line is answered by `struck`, the only
+## action here that carries an argument.
+##
 ## Files: tutorial.gd, built and started by game.gd.
 
 ## Fired when the last control line is done, or the tutorial is dismissed.
@@ -37,6 +42,14 @@ const STEPS := [
 	["Attack with the X button - or the X key", "attacked"],
 ]
 
+## The second pass, with the mice in the room: the claw, then the mouse it is
+## meant for. `struck` fires only when a swing actually finds one of them.
+const ATTACK_STEPS := [
+	["Attack with the X button - or the X key", "attacked"],
+	["Get close to a mouse and claw it: X button - or the X key", "struck"],
+]
+
+var _steps: Array = STEPS
 var _label: Label
 var _player: Player
 var _index := 0
@@ -49,6 +62,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_label = Label.new()
+	_label.name = "Line"
 	_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_label.offset_left = 120.0
 	_label.offset_right = -120.0
@@ -65,12 +79,25 @@ func _ready() -> void:
 	add_child(_label)
 
 
-## Starts the lines and listens to what the cat does.
+## Starts the control lines and listens to what the cat does.
 func start(player: Player) -> void:
+	start_steps(STEPS, player)
+
+
+## Starts any list of [line, action] pairs. The two read-back actions are
+## skipped here, because _process watches the cat for them; `struck` is the
+## only one whose signal brings its target along.
+func start_steps(steps: Array, player: Player) -> void:
+	_steps = steps
 	_player = player
-	for i in STEPS.size():
-		if i > 1:
-			player.connect(STEPS[i][1], _on_step_done.bind(i))
+	for i in _steps.size():
+		var action: String = str(_steps[i][1])
+		if action == "looked" or action == "walked":
+			continue
+		if action == "struck":
+			player.struck.connect(_on_struck.bind(i))
+		else:
+			player.connect(action, _on_step_done.bind(i))
 	_show(0)
 
 
@@ -109,9 +136,10 @@ func _process(_delta: float) -> void:
 	# Both read the cat's state back, so neither line can be missed or hang.
 	if _done or _busy or _player == null:
 		return
-	if _index == 0 and _player.has_looked():
+	var action: String = str(_steps[_index][1])
+	if action == "looked" and _player.has_looked():
 		_advance()
-	elif _index == 1 and _player.has_walked():
+	elif action == "walked" and _player.has_walked():
 		_advance()
 
 
@@ -120,7 +148,7 @@ func _show(index: int) -> void:
 		return
 	_busy = true
 	_index = index
-	_label.text = str(STEPS[index][0])
+	_label.text = str(_steps[index][0])
 	var tw := create_tween()
 	tw.tween_property(_label, "modulate:a", 1.0, FADE_IN)
 	tw.finished.connect(_on_line_shown)
@@ -136,6 +164,12 @@ func _on_step_done(step: int) -> void:
 	_advance()
 
 
+## The claw found something: the signal hands over the target first, then the
+## step number bind() put after it.
+func _on_struck(_target: Node3D, step: int) -> void:
+	_on_step_done(step)
+
+
 func _advance() -> void:
 	if _done or _busy:
 		return
@@ -145,7 +179,7 @@ func _advance() -> void:
 	await tw.finished
 	if _done:
 		return  # dismissed while this line was fading out
-	if _index + 1 >= STEPS.size():
+	if _index + 1 >= _steps.size():
 		_done = true
 		finished.emit()
 		return

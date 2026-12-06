@@ -10,7 +10,7 @@ extends RefCounted
 const SLASH_SCENE := preload("res://vfx/slash/SlashEffect.tscn")
 
 ## Every flavour, in the order the tuning scene cycles them.
-const NAMES: Array[String] = ["Claw", "Fire", "Ice", "Shadow"]
+const NAMES: Array[String] = ["Claw", "Bite", "Fire", "Ice", "Shadow"]
 
 
 ## The move the game uses: Mittens' own unarmed swipe. Short, warm gold, and
@@ -34,6 +34,29 @@ static func claw() -> Dictionary:
 		"use_distortion": false,
 		"random_tilt": 5.0,
 		"random_scale": 0.06,
+	}
+
+
+## The holy mice's bite: small, quick and horizontal, in their halo's gold, so
+## an enemy swing never reads as one of Mittens' claws.
+static func bite() -> Dictionary:
+	return {
+		"core_color": Color(1.0, 0.99, 0.86),
+		"edge_color": Color(1.0, 0.85, 0.35),
+		"secondary_color": Color(1.0, 0.62, 0.1),
+		"intensity": 2.0,
+		"trail_intensity": 0.35,
+		"arc_angle": 100.0,
+		"arc_radius": 0.85,
+		"arc_thickness": 0.34,
+		"duration": 0.3,
+		"sweep_time": 0.06,
+		"plane_tilt_deg": 90.0,
+		"noise_scale": 24.0,
+		"streak_strength": 0.4,
+		"use_distortion": false,
+		"random_tilt": 4.0,
+		"random_scale": 0.05,
 	}
 
 
@@ -105,6 +128,8 @@ static func shadow() -> Dictionary:
 ## Preset by display name, for menus and demo scenes.
 static func by_name(preset_name: String) -> Dictionary:
 	match preset_name:
+		"Bite":
+			return bite()
 		"Fire":
 			return fire()
 		"Ice":

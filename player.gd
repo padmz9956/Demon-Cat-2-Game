@@ -22,6 +22,10 @@ extends CharacterBody3D
 ## lines read has_looked() and has_walked() back instead, because turning
 ## and walking are continuous.
 ##
+## A hunting mouse's bite calls take_damage(): the cat emits `hurt` (game.gd
+## spends the heart), is shoved away from the bite and blinks for a moment,
+## and bites that land inside that blink cost nothing.
+##
 ## Files: player.gd, player.tscn, mittens.gd, mittens.tscn, input_actions.gd,
 ## and vfx/slash/ (the procedural claw arc and its presets).
 
@@ -30,6 +34,8 @@ signal double_jumped
 signal attacked
 ## Something in the enemy group was inside the claw strike.
 signal struck(target: Node3D)
+## A bite got through: game.gd owes the player one heart.
+signal hurt
 
 const SPEED := 6.0
 const GROUND_ACCEL := 40.0
@@ -38,6 +44,10 @@ const GRAVITY := 26.0
 const JUMP_SPEED := 8.4
 const DOUBLE_JUMP_SPEED := 7.8
 const TURN_SPEED := 12.0
+
+# A bite: how far it shoves him and how long he cannot be bitten again.
+const HURT_INVULN := 1.4
+const HURT_KNOCKBACK := 3.5
 
 # The claw strike: a box in front of him, longer than his arms. The slash mesh
 # is drawn to this length, so what you see is what can be hit.
@@ -71,6 +81,7 @@ var _attacking := false
 var _strike_side := 0
 var _walked := 0.0
 var _looked := 0.0  # degrees the player has turned the camera
+var _hurt_time := 0.0  # seconds of bite invulnerability left
 var _claw_shape: BoxShape3D
 var _slash: SlashEffect
 
@@ -94,6 +105,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_time += delta
+	_hurt_time = maxf(_hurt_time - delta, 0.0)
 	_turn_camera(delta)
 	_move(delta)
 	_animate(delta)
@@ -179,6 +191,24 @@ func has_walked() -> bool:
 ## Whether he has turned the camera far enough for the tutorial's look line.
 func has_looked() -> bool:
 	return _looked > LOOKED_FOR
+
+
+## A mouse got its teeth in: shove the cat away from it, blink, and let game.gd
+## take the heart. Ignores everything that lands during the blink.
+func take_damage(from: Vector3) -> void:
+	if _hurt_time > 0.0:
+		return
+	_hurt_time = HURT_INVULN
+	var away := global_position - from
+	away.y = 0.0
+	if away.length() > 0.01:
+		velocity += away.normalized() * HURT_KNOCKBACK
+	hurt.emit()
+
+
+## Whether a bite would register right now, for anything that wants to check.
+func is_hurt() -> bool:
+	return _hurt_time > 0.0
 
 
 func _jump() -> void:
@@ -298,3 +328,6 @@ func _animate(delta: float) -> void:
 	# The tail sways behind him.
 	for i in _mittens.tail_segments.size():
 		_mittens.tail_segments[i].rotation.z = sin(_time * 3.0 + i * 0.55) * (0.15 + i * 0.02)
+
+	# Blink while the bite is fresh: the invulnerability is visible, not hidden.
+	_mittens.visible = _hurt_time <= 0.0 or int(_hurt_time * 14.0) % 2 == 0
