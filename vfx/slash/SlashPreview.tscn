@@ -1,0 +1,9 @@
+[gd_scene load_steps=2 format=3]
+
+; Press F6 on this scene to see the slash effect cycling through the presets.
+; Everything - stage, camera, lights, stand-in cat - is built in slash_preview.gd.
+
+[ext_resource type="Script" path="res://vfx/slash/slash_preview.gd" id="1_preview"]
+
+[node name="SlashPreview" type="Node3D"]
+script = ExtResource("1_preview")

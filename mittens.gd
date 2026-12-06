@@ -11,6 +11,9 @@ extends Node3D
 ## a paw with three claws for his attack. The arms start hidden, so the menu
 ## and the cutscene look exactly as they did before; player.gd shows them.
 ##
+## Those hip legs are the only legs a level shows: player.tscn sets `upright`,
+## which leaves out the stationary pair the menu and the cutscene stand him on.
+##
 ## Files: mittens.gd, mittens.tscn, toon_kit.gd, toon.gdshader, outline.gdshader.
 
 const ORANGE := Color(1.0, 0.58, 0.12)
@@ -22,6 +25,11 @@ const GLOW_EYES := 1.1
 const GLOW_SPARKLE := 1.5
 
 const ToonKit := preload("res://toon_kit.gd")
+
+## Walk on the two hip legs only. A level turns this on, so the cat that walks
+## has no second, stationary pair of legs; the menu and the cutscene leave it
+## off and keep the legs he was built with.
+@export var upright := false
 
 ## The five chained tail segments, so a scene can wag them like a wave.
 var tail_segments: Array[Node3D] = []
@@ -67,10 +75,13 @@ func _build() -> void:
 
 	# --- Legs, haunches, paws and toes -----------------------------------------
 	for side in [-1, 1]:
-		_kit.add_toon(self, _kit.sphere(0.35), ORANGE, Vector3(side * 0.5, 0.33, 0.0), Vector3.ZERO,
-			Vector3(0.8, 1.0, 1.2), {"outline_width": 3.0, "stripe": haunch_stripes})
-		_kit.add_toon(self, _kit.sphere(0.16), CREAM, Vector3(side * 0.5, 0.09, 0.38), Vector3.ZERO,
-			Vector3(0.8, 0.6, 1.4), small)
+		# The pair he stands on in the menu and the cutscene. A walking level
+		# has the hip legs below instead, so upright leaves these out.
+		if not upright:
+			_kit.add_toon(self, _kit.sphere(0.35), ORANGE, Vector3(side * 0.5, 0.33, 0.0), Vector3.ZERO,
+				Vector3(0.8, 1.0, 1.2), {"outline_width": 3.0, "stripe": haunch_stripes})
+			_kit.add_toon(self, _kit.sphere(0.16), CREAM, Vector3(side * 0.5, 0.09, 0.38), Vector3.ZERO,
+				Vector3(0.8, 0.6, 1.4), small)
 		# The whole leg hangs off a hip pivot, so rotating it swings the leg
 		# as one piece while the meshes stay where they always were.
 		var hip := Node3D.new()

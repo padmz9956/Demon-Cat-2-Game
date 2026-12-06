@@ -7,6 +7,10 @@ extends CharacterBody3D
 ## for the claw strike. The model is the very same mittens.tscn the main menu
 ## and the cutscene use.
 ##
+## The claw strike is the unarmed default: it sweeps a box hitbox that reaches
+## well past his arms and draws a slash across exactly that reach, so the
+## arc you see is the volume that hit.
+##
 ## Controls come from input_actions.gd, keyboard and Xbox-style pad:
 ##   Move     Left stick          W A S D
 ##   Camera   Right stick         Arrow keys
@@ -17,11 +21,14 @@ extends CharacterBody3D
 ## lines read has_looked() and has_walked() back instead, because turning
 ## and walking are continuous.
 ##
-## Files: player.gd, player.tscn, mittens.gd, mittens.tscn, input_actions.gd.
+## Files: player.gd, player.tscn, mittens.gd, mittens.tscn, input_actions.gd,
+## and vfx/slash/ (the procedural claw arc and its presets).
 
 signal jumped
 signal double_jumped
 signal attacked
+## Something in the enemy group was inside the claw strike.
+signal struck(target: Node3D)
 
 const SPEED := 6.0
 const GROUND_ACCEL := 40.0
@@ -30,6 +37,18 @@ const GRAVITY := 26.0
 const JUMP_SPEED := 8.4
 const DOUBLE_JUMP_SPEED := 7.8
 const TURN_SPEED := 12.0
+
+# The claw strike: a box in front of him, longer than his arms. The slash mesh
+# is drawn to this length, so what you see is what can be hit.
+const CLAW_REACH := 1.8   # metres from the cat's centre; his arms stop at ~0.7
+const CLAW_WIDTH := 1.4
+const CLAW_HEIGHT := 1.2
+const CLAW_Y := 0.9       # the height the paw swings at, in the cat's own space
+const ENEMY_GROUP := &"enemy"
+
+# The strike draws the procedural slash from vfx/slash/ - one instance, reused.
+const SLASH_SCENE := preload("res://vfx/slash/SlashEffect.tscn")
+const SlashPresets := preload("res://vfx/slash/slash_presets.gd")
 
 const CAM_DISTANCE := 6.2
 const CAM_HEIGHT := 1.5
@@ -51,6 +70,8 @@ var _attacking := false
 var _strike_side := 0
 var _walked := 0.0
 var _looked := 0.0  # degrees the player has turned the camera
+var _claw_shape: BoxShape3D
+var _slash: SlashEffect
 
 @onready var _mittens: Mittens = $Mittens
 @onready var _camera: Camera3D = $Camera3D
@@ -64,6 +85,9 @@ func _ready() -> void:
 	# The only scene that shows the arms, so the menu and cutscene look as before.
 	_mittens.arm_l.visible = true
 	_mittens.arm_r.visible = true
+	_claw_shape = BoxShape3D.new()
+	_claw_shape.size = Vector3(CLAW_WIDTH, CLAW_HEIGHT, CLAW_REACH)
+	_build_slash()
 	_place_camera(false)  # no physics query before the first frame
 
 
@@ -175,6 +199,7 @@ func _attack() -> void:
 	var tw := create_tween()
 	tw.tween_property(arm, "rotation_degrees:x", -115.0, 0.12)\
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(_strike)  # the hit lands as the paw reaches full swing
 	tw.tween_property(arm, "rotation_degrees:x", 25.0, 0.1)
 	tw.tween_property(arm, "rotation_degrees:x", 0.0, 0.2)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -184,6 +209,58 @@ func _attack() -> void:
 
 func _on_strike_finished() -> void:
 	_attacking = false
+
+
+# --------------------------------------------------------------- claw strike --
+
+## The moment the paw is out: sweep the claw box and draw the slash.
+func _strike() -> void:
+	_play_slash()
+	for target in _claw_targets():
+		struck.emit(target)
+
+
+## Everything of the enemy group inside the strike box, out to CLAW_REACH.
+func _claw_targets() -> Array[Node3D]:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _claw_shape
+	query.transform = Transform3D(_mittens.global_basis.orthonormalized(),
+		_mittens.to_global(Vector3(0, CLAW_Y, CLAW_REACH * 0.5)))
+	query.collide_with_areas = true
+	query.exclude = [get_rid()]
+
+	var found: Array[Node3D] = []
+	for hit in get_world_3d().direct_space_state.intersect_shape(query, 16):
+		var body := hit.get("collider") as Node3D
+		if body != null and body.is_in_group(ENEMY_GROUP) and not found.has(body):
+			found.append(body)
+	return found
+
+
+# -------------------------------------------------------------------- slash --
+
+## One arc, built once and replayed: a swing allocates nothing and no node is
+## freed in the middle of a combo.
+func _build_slash() -> void:
+	_slash = SLASH_SCENE.instantiate()
+	_slash.name = "ClawSlash"
+	_slash.free_on_finish = false  # reused on every strike, never freed
+	SlashPresets.apply(_slash, SlashPresets.claw())
+	add_child(_slash)
+	# Its own world space: the arc stays where it was swung, even if the cat
+	# keeps sliding forward underneath it.
+	_slash.top_level = true
+
+
+## Swing the arc out of the striking paw, along the direction the hitbox
+## sweeps (his +Z). Rolling it 180 degrees per paw mirrors the two swipes.
+func _play_slash() -> void:
+	if _slash == null:
+		return
+	var forward := _mittens.global_basis.z.normalized()
+	var at := _mittens.to_global(Vector3(0.0, CLAW_Y, 0.35))
+	_slash.plane_roll_deg = 0.0 if _strike_side == 0 else 180.0
+	_slash.play(at, forward)
 
 
 # --------------------------------------------------------------- animation --

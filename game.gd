@@ -30,7 +30,7 @@ var _kit := ToonKit.new()
 
 
 func _ready() -> void:
-	_stop_menu_music()
+	MenuMusic.stop()  # the menu track would otherwise loop over the level
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	_setup_environment()
 	_build_room()
@@ -51,14 +51,6 @@ func _ready() -> void:
 	tutorial.start(_player)
 
 
-## MenuMusic is an autoload, so its track would keep looping over the level:
-## stop it here. The menu and cutscene still start it exactly as before.
-func _stop_menu_music() -> void:
-	var music := get_node_or_null("/root/MenuMusic")
-	if music != null and music.has_method("stop"):
-		music.stop()
-
-
 # ------------------------------------------------------------- environment --
 
 func _setup_environment() -> void:
@@ -67,10 +59,10 @@ func _setup_environment() -> void:
 	env.background_color = Color(0.1, 0.08, 0.16)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(1.0, 0.88, 0.8)
-	env.ambient_light_energy = 0.65
+	env.ambient_light_energy = 1.0  # the ceiling now shuts the sun out of the room
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
-	env.glow_intensity = 0.55
+	env.glow_intensity = 0.45  # enough halo to read as light, not enough to eat edges
 	_env.environment = env
 
 	_sun.rotation_degrees = Vector3(-50, 25, 0)
@@ -125,11 +117,29 @@ func _build_room() -> void:
 		_kit.add(room, _kit.box(0.1, 0.4, HALL_Z * 2.0), WOOD,
 			Vector3(side * (HALL_X - 0.15), 0.2, 0))
 
+	# The ceiling: the camera can look up, and there was nothing over the room.
+	# It casts shadows, so the room is properly closed and the sun only lights
+	# the outside; the ceiling lamps below make up what the sun used to bring in.
+	_kit.add(room, _kit.box(HALL_X * 2.0, 0.3, HALL_Z * 2.0),
+		Color(0.94, 0.89, 0.82), Vector3(0, WALL_H + 0.15, 0))
+
+	# Two soft ceiling lamps stand in for the lost sun. They cast no shadows of
+	# their own: they are here to fill the room evenly, not to mark anything.
+	for side in [-1.0, 1.0]:
+		var fill := OmniLight3D.new()
+		fill.position = Vector3(side * 6.0, 5.2, 0.0)
+		fill.light_color = Color(1.0, 0.94, 0.86)
+		fill.light_energy = 1.8
+		fill.omni_range = 20.0
+		room.add_child(fill)
+
 	# The holy window from the menu, glowing on the back wall.
 	var wx := -8.6
 	_kit.add(room, _kit.box(3.0, 3.4, 0.14), WOOD, Vector3(wx, 3.6, -HALL_Z + 0.12))
+	# A mild glow: the pane lights the wall without blooming over the frame
+	# and muntins in front of it.
 	_kit.add(room, _kit.box(2.6, 3.0, 0.06), Color(1.0, 0.97, 0.8),
-		Vector3(wx, 3.6, -HALL_Z + 0.2), Vector3.ZERO, Vector3.ONE, 2.4)
+		Vector3(wx, 3.6, -HALL_Z + 0.2), Vector3.ZERO, Vector3.ONE, 1.1)
 	_kit.add(room, _kit.box(2.6, 0.09, 0.08), WOOD, Vector3(wx, 3.6, -HALL_Z + 0.25))
 	_kit.add(room, _kit.box(0.09, 3.0, 0.08), WOOD, Vector3(wx, 3.6, -HALL_Z + 0.25))
 	_kit.add(room, _kit.box(3.2, 0.16, 0.4), WOOD, Vector3(wx, 1.86, -HALL_Z + 0.28))
@@ -137,8 +147,8 @@ func _build_room() -> void:
 	var holy := OmniLight3D.new()
 	holy.position = Vector3(wx, 3.2, -HALL_Z + 1.2)
 	holy.light_color = Color(1.0, 0.9, 0.6)
-	holy.light_energy = 2.2
-	holy.omni_range = 12.0
+	holy.light_energy = 1.5
+	holy.omni_range = 10.0
 	room.add_child(holy)
 
 	# The TV, on a sideboard against the back wall.

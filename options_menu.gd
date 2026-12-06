@@ -11,12 +11,10 @@ extends Control
 ## Each audio slider sets the volume of the bus of its name, from
 ## default_bus_layout.tres: Master, Music (the menu track) and Sound effects.
 
-const ORANGE := Color(1.0, 0.58, 0.12)
-const TAB_IDLE := Color(0.45, 0.14, 0.55)
-const TAB_IDLE_BORDER := Color(0.2, 0.05, 0.25)
 const CREAM := Color(1.0, 0.92, 0.78)
 const DIM := Color(0.72, 0.66, 0.8)
 const UI_SFX := preload("res://ui_sfx.gd")
+const UI_STYLE := preload("res://ui_style.gd")
 
 ## Where Return goes; empty means "close me" (the pause menu's overlay).
 @export_file("*.tscn") var back_scene_path: String = "res://main_menu.tscn"
@@ -80,19 +78,13 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
-		_toggle_fullscreen()
+		UI_STYLE.toggle_fullscreen()
 		get_viewport().set_input_as_handled()
 		return
 
 	if event.is_action_pressed("ui_cancel"):  # Esc / gamepad B
 		get_viewport().set_input_as_handled()
 		_back_to_menu()
-
-
-func _toggle_fullscreen() -> void:
-	var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-	DisplayServer.window_set_mode(
-		DisplayServer.WINDOW_MODE_WINDOWED if is_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
 # --------------------------------------------------------------------- tabs --
@@ -130,7 +122,7 @@ func _build_layout_page() -> void:
 	_layout_page.add_child(grid)
 
 	for heading in ["Action", "Gamepad", "Keyboard"]:
-		grid.add_child(_cell(heading, ORANGE, 30))
+		grid.add_child(_cell(heading, UI_STYLE.ORANGE, 30))
 
 	for row in BINDINGS:
 		grid.add_child(_cell(str(row[0]), CREAM, 32))
@@ -166,7 +158,7 @@ func _add_volume_row(bus: String) -> void:
 	slider.focus_mode = Control.FOCUS_ALL  # reachable with the pad
 	row.add_child(slider)
 
-	var readout := _cell("%d%%" % int(slider.value), ORANGE, 32)
+	var readout := _cell("%d%%" % int(slider.value), UI_STYLE.ORANGE, 32)
 	readout.custom_minimum_size = Vector2(110, 0)
 	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(readout)
@@ -210,42 +202,6 @@ func _style_ui() -> void:
 	_audio_tab.button_group = _tab_group
 
 	for tab in [_layout_tab, _audio_tab]:
-		_style_button(tab, Vector2(320, 64), 30)
-		tab.mouse_entered.connect(tab.grab_focus)
+		UI_STYLE.style_button(tab, Vector2(320, 64), 30)
 
-	_style_button(_return_button, Vector2(460, 68), 32)
-	_return_button.mouse_entered.connect(_return_button.grab_focus)
-
-
-func _style_button(btn: Button, min_size: Vector2, font_size: int) -> void:
-	btn.custom_minimum_size = min_size
-	btn.pivot_offset = min_size / 2.0
-	btn.add_theme_font_size_override("font_size", font_size)
-	for c in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-		btn.add_theme_color_override(c, Color.WHITE)
-
-	btn.add_theme_stylebox_override("normal", _box(TAB_IDLE, TAB_IDLE_BORDER))
-	btn.add_theme_stylebox_override("hover", _box(ORANGE, Color.WHITE))
-	btn.add_theme_stylebox_override("pressed", _box(ORANGE, Color.WHITE))
-	btn.add_theme_stylebox_override("focus", _box(Color.TRANSPARENT, Color.WHITE, false))
-
-	btn.focus_entered.connect(_pop.bind(btn, 1.06))
-	btn.focus_exited.connect(_pop.bind(btn, 1.0))
-
-
-func _pop(btn: Button, scale_to: float) -> void:
-	create_tween().tween_property(btn, "scale", Vector2.ONE * scale_to, 0.12)
-
-
-func _box(bg: Color, border: Color, fill: bool = true) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.draw_center = fill
-	sb.set_corner_radius_all(22)
-	sb.set_border_width_all(4)
-	sb.border_color = border
-	sb.content_margin_left = 24
-	sb.content_margin_right = 24
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	return sb
+	UI_STYLE.style_button(_return_button, Vector2(460, 68), 32)

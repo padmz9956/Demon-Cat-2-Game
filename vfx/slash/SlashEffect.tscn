@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3]
+
+; The effect builds every layer (meshes, materials, particles, light) in code,
+; so the scene is just the entry point. Drop this folder into any Godot 4.4+
+; project and instantiate this scene.
+
+[ext_resource type="Script" path="res://vfx/slash/slash_effect.gd" id="1_effect"]
+
+[node name="SlashEffect" type="Node3D"]
+script = ExtResource("1_effect")

@@ -10,15 +10,13 @@ extends Node3D
 
 enum State { TITLE, MENU, BUSY }
 
-const ORANGE := Color(1.0, 0.58, 0.12)
-const DARK_ORANGE := Color(0.78, 0.33, 0.05)
 const HALO_GOLD := Color(1.0, 0.85, 0.3)
 const CAT_Y := 0.04
 
 # Glow / bloom knobs (lower = dimmer).
-const BLOOM_INTENSITY := 0.55
+const BLOOM_INTENSITY := 0.45  # the same bloom the level runs
 const GLOW_HALO := 1.4
-const GLOW_WINDOW := 1.2
+const GLOW_WINDOW := 1.1  # the level's window pane glows at 1.1 too
 const CAM_Z_TITLE := 6.6
 const CAM_Z_MENU := 5.6
 
@@ -26,6 +24,7 @@ const ToonKit := preload("res://toon_kit.gd")
 const MITTENS_SCENE := preload("res://mittens.tscn")
 const HOLY_MOUSE_SCENE := preload("res://holy_mouse.tscn")
 const UI_SFX := preload("res://ui_sfx.gd")
+const UI_STYLE := preload("res://ui_style.gd")
 
 var state: State = State.TITLE
 var camera_z: float = CAM_Z_TITLE  # tweened when the menu opens
@@ -37,8 +36,6 @@ var _kit := ToonKit.new()
 var _mice: Array[Node3D] = []
 var _toast_tween: Tween
 var _sfx: AudioStreamPlayer
-var _box_idle: StyleBoxFlat
-var _box_active: StyleBoxFlat
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _sun: DirectionalLight3D = $Sun
@@ -55,6 +52,9 @@ var _box_active: StyleBoxFlat
 
 func _ready() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	# game.gd silences the menu track while a level runs. From a level this
+	# starts it again from the top; from Options it simply keeps playing.
+	MenuMusic.ensure_playing()
 
 	_setup_environment()
 	_build_room()
@@ -130,7 +130,7 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
-		_toggle_fullscreen()
+		UI_STYLE.toggle_fullscreen()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -143,12 +143,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.is_action_pressed("ui_cancel"):  # Esc / gamepad B
 				get_viewport().set_input_as_handled()
 				_show_title()
-
-
-func _toggle_fullscreen() -> void:
-	var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-	DisplayServer.window_set_mode(
-		DisplayServer.WINDOW_MODE_WINDOWED if is_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
 # ------------------------------------------------------------- state changes --
@@ -234,11 +228,8 @@ func _show_toast(text: String) -> void:
 func _setup_ui() -> void:
 	_menu.hide()
 
-	_box_idle = _button_box(Color(0.45, 0.14, 0.55), Color(0.2, 0.05, 0.25))
-	_box_active = _button_box(ORANGE, Color.WHITE)
-
 	for btn in [_play_button, _options_button, _exit_button]:
-		_style_button(btn)
+		UI_STYLE.style_button(btn, Vector2(340, 68), 34)
 
 	# The click starts before the fade, so it is heard on the way out.
 	_sfx = UI_SFX.make_player()
@@ -253,45 +244,6 @@ func _setup_ui() -> void:
 	# Browsers can't quit.
 	if OS.has_feature("web"):
 		_exit_button.hide()
-
-
-func _style_button(btn: Button) -> void:
-	btn.custom_minimum_size = Vector2(340, 68)
-	btn.pivot_offset = btn.custom_minimum_size / 2.0
-	btn.add_theme_font_size_override("font_size", 34)
-	for c in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-		btn.add_theme_color_override(c, Color.WHITE)
-
-	btn.add_theme_stylebox_override("normal", _box_idle)
-	btn.add_theme_stylebox_override("hover", _box_active)
-	btn.add_theme_stylebox_override("pressed", _button_box(DARK_ORANGE, Color.WHITE))
-	btn.add_theme_stylebox_override("focus", _button_box(Color.TRANSPARENT, Color.WHITE, false))
-
-	btn.focus_entered.connect(_on_button_focus.bind(btn, true))
-	btn.focus_exited.connect(_on_button_focus.bind(btn, false))
-	btn.mouse_entered.connect(btn.grab_focus)
-
-
-func _on_button_focus(btn: Button, focused: bool) -> void:
-	var target := Vector2.ONE * (1.08 if focused else 1.0)
-	create_tween().tween_property(btn, "scale", target, 0.12)
-	btn.add_theme_stylebox_override("normal", _box_active if focused else _box_idle)
-
-
-func _button_box(bg: Color, border: Color, fill: bool = true) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.draw_center = fill
-	sb.set_corner_radius_all(26)
-	sb.set_border_width_all(5)
-	sb.border_color = border
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	if fill:
-		sb.shadow_color = Color(0, 0, 0, 0.35)
-		sb.shadow_size = 6
-		sb.shadow_offset = Vector2(0, 4)
-	return sb
 
 
 # -------------------------------------------------------------- 3D building --
@@ -370,8 +322,8 @@ func _build_room() -> void:
 	var holy := OmniLight3D.new()
 	holy.position = Vector3(-3.5, 3.2, -1.0)
 	holy.light_color = Color(1.0, 0.9, 0.6)
-	holy.light_energy = 2.5
-	holy.omni_range = 12.0
+	holy.light_energy = 1.5  # matches the level: the frame stays readable
+	holy.omni_range = 10.0
 	room.add_child(holy)
 
 	# ...and a hellish red rim light behind the cat.

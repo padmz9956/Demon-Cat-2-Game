@@ -12,8 +12,8 @@ extends Node
 ##
 ## The file is looked up once at boot: add it, then start the game again.
 ##
-## A level can call stop() to take the track silent; the menu and the
-## cutscene never call it, so they start it exactly as before.
+## A level can call stop() to take the track silent; the menu calls
+## ensure_playing() on the way back in, so a level never leaves it silent.
 
 const TRACK := "res://audio/menu_music.wav"
 const LOOP_SECONDS := 8.0  ## the loop is 0:00-0:08
@@ -48,6 +48,16 @@ func stop() -> void:
 	if _player == null:
 		return
 	_player.stop()
+
+
+## Starts the track again if it has been stopped: main_menu.gd calls this, so
+## leaving a level brings the music back from the top. While the track is
+## playing (menu to Options, or the cutscene into the menu) this does nothing,
+## so it never restarts mid-track.
+func ensure_playing() -> void:
+	if _player == null or _player.playing:
+		return
+	_player.play()
 
 
 ## The raw WAV read as PCM, so the seam can be blended. Godot imports WAVs
