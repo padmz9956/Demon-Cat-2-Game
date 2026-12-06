@@ -4,8 +4,8 @@ extends Control
 ## Reachable with keyboard or an Xbox-style pad: arrows / left stick move focus,
 ## Enter / Space / A selects, Esc / B goes back.
 ##
-## Audio is a layout pass only. The sliders update their own readouts and are not
-## routed to any audio bus yet.
+## Each audio slider sets the volume of the bus of its name, from
+## default_bus_layout.tres: Master, Music (the menu track) and Sound effects.
 
 const ORANGE := Color(1.0, 0.58, 0.12)
 const TAB_IDLE := Color(0.45, 0.14, 0.55)
@@ -13,6 +13,7 @@ const TAB_IDLE_BORDER := Color(0.2, 0.05, 0.25)
 const CREAM := Color(1.0, 0.92, 0.78)
 const DIM := Color(0.72, 0.66, 0.8)
 const MAIN_MENU := "res://main_menu.tscn"
+const UI_SFX := preload("res://ui_sfx.gd")
 
 ## Action, gamepad, keyboard. Edit this table if a binding ever changes.
 const BINDINGS := [
@@ -27,11 +28,13 @@ const BINDINGS := [
 	["Fullscreen", "-", "F11"],
 ]
 
-## Placeholder volumes until audio exists.
-const VOLUMES := [["Master", 80.0], ["Music", 70.0], ["Sound effects", 80.0]]
+## One row per bus, in the order the audio page shows them. A slider starts
+## where its bus sits, so a change survives until the game closes.
+const BUSES: Array[String] = ["Master", "Music", "Sound effects"]
 
 var _busy := false
 var _tab_group := ButtonGroup.new()
+var _sfx: AudioStreamPlayer
 
 @onready var _layout_tab: Button = %LayoutTab
 @onready var _audio_tab: Button = %AudioTab
@@ -52,6 +55,8 @@ func _ready() -> void:
 	# that has focus.
 	_layout_tab.focus_entered.connect(_show_tab.bind(0))
 	_audio_tab.focus_entered.connect(_show_tab.bind(1))
+	_sfx = UI_SFX.make_player()
+	add_child(_sfx)
 	_return_button.pressed.connect(_back_to_menu)
 
 	_show_tab(0)
@@ -96,6 +101,9 @@ func _back_to_menu() -> void:
 	if _busy:
 		return
 	_busy = true
+	# Return, Esc and gamepad B all leave through here, so each clicks once
+	# and the click starts before the fade, so it is heard on the way out.
+	_sfx.play()
 	var tw := create_tween()
 	tw.tween_property(_fade, "modulate:a", 1.0, 0.35)
 	await tw.finished
@@ -126,15 +134,15 @@ func _build_layout_page() -> void:
 
 
 func _build_audio_page() -> void:
-	for entry in VOLUMES:
-		_add_volume_row(str(entry[0]), float(entry[1]))
+	for bus in BUSES:
+		_add_volume_row(bus)
 
 
-func _add_volume_row(label_text: String, value: float) -> void:
+func _add_volume_row(bus: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 24)
 
-	var name_label := _cell(label_text, CREAM, 32)
+	var name_label := _cell(bus, CREAM, 32)
 	name_label.custom_minimum_size = Vector2(260, 0)
 	row.add_child(name_label)
 
@@ -142,23 +150,39 @@ func _add_volume_row(label_text: String, value: float) -> void:
 	slider.min_value = 0.0
 	slider.max_value = 100.0
 	slider.step = 1.0
-	slider.value = value
+	slider.value = _bus_percent(bus)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.custom_minimum_size = Vector2(0, 44)
 	slider.focus_mode = Control.FOCUS_ALL  # reachable with the pad
 	row.add_child(slider)
 
-	var readout := _cell("%d%%" % int(value), ORANGE, 32)
+	var readout := _cell("%d%%" % int(slider.value), ORANGE, 32)
 	readout.custom_minimum_size = Vector2(110, 0)
 	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(readout)
 
-	slider.value_changed.connect(_on_volume_changed.bind(readout))
+	slider.value_changed.connect(_on_volume_changed.bind(readout, bus))
 	_audio_page.add_child(row)
 
 
-func _on_volume_changed(value: float, readout: Label) -> void:
+func _on_volume_changed(value: float, readout: Label, bus: String) -> void:
 	readout.text = "%d%%" % int(value)
+	var index := AudioServer.get_bus_index(bus)
+	if index < 0:
+		return  # no bus of that name: the slider moves, nothing is routed through it
+	if value <= 0.0:
+		AudioServer.set_bus_mute(index, true)
+		return
+	AudioServer.set_bus_mute(index, false)
+	AudioServer.set_bus_volume_db(index, linear_to_db(value / 100.0))
+
+
+## Where `bus` sits now, as the 0-100% a slider shows.
+func _bus_percent(bus: String) -> float:
+	var index := AudioServer.get_bus_index(bus)
+	if index < 0 or AudioServer.is_bus_mute(index):
+		return 0.0
+	return snappedf(db_to_linear(AudioServer.get_bus_volume_db(index)) * 100.0, 1.0)
 
 
 func _cell(text: String, color: Color, font_size: int) -> Label:

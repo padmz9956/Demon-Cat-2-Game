@@ -1,7 +1,8 @@
 extends Node3D
 ## Demon Cat 3D - main menu
-## Builds a cartoony living room and a flock of holy mice from primitive
-## meshes; Mittens himself comes from mittens.tscn, so there are no art assets.
+## Builds a cartoony living room from primitive meshes (through the shared
+## toon_kit.gd) and fills it with the mice from holy_mouse.tscn; Mittens
+## himself comes from mittens.tscn, so there are no art assets.
 
 # Drag your scenes here in the Inspector, or paste their paths.
 @export_file("*.tscn") var game_scene_path: String = "res://game.tscn"
@@ -11,37 +12,31 @@ enum State { TITLE, MENU, BUSY }
 
 const ORANGE := Color(1.0, 0.58, 0.12)
 const DARK_ORANGE := Color(0.78, 0.33, 0.05)
-const CREAM := Color(1.0, 0.92, 0.78)
 const HALO_GOLD := Color(1.0, 0.85, 0.3)
-const GOLD := Color(1.0, 0.78, 0.2)
-const CAT_RIM := Color(1.0, 0.25, 0.15)      # demonic red rim light
-const MOUSE_RIM := Color(1.0, 0.92, 0.55)    # holy golden rim light
-const OUTLINE_DARK := Color(0.16, 0.04, 0.02)
-const MOUSE_LINE := Color(0.35, 0.24, 0.12)
 const CAT_Y := 0.04
-const MOUSE_SCALE := 1.4
-const MOUSE_FOOT := 0.51   # distance from a mouse's origin down to its feet
 
 # Glow / bloom knobs (lower = dimmer).
 const BLOOM_INTENSITY := 0.55
 const GLOW_HALO := 1.4
 const GLOW_WINDOW := 1.2
-const GLOW_EYES := 1.1
-const GLOW_SPARKLE := 1.5
 const CAM_Z_TITLE := 6.6
 const CAM_Z_MENU := 5.6
+
+const ToonKit := preload("res://toon_kit.gd")
+const MITTENS_SCENE := preload("res://mittens.tscn")
+const HOLY_MOUSE_SCENE := preload("res://holy_mouse.tscn")
+const UI_SFX := preload("res://ui_sfx.gd")
 
 var state: State = State.TITLE
 var camera_z: float = CAM_Z_TITLE  # tweened when the menu opens
 
 var _time: float = 0.0
-var _cat: Node3D
-var _tail_segments: Array[Node3D] = []
+var _cat: Mittens
 var _tail_curve: Array[float] = [-0.45, -0.2, 0.05, 0.3, 0.4]
-var _toon_shader: Shader
-var _outline_shader: Shader
+var _kit := ToonKit.new()
 var _mice: Array[Node3D] = []
 var _toast_tween: Tween
+var _sfx: AudioStreamPlayer
 var _box_idle: StyleBoxFlat
 var _box_active: StyleBoxFlat
 
@@ -61,7 +56,6 @@ var _box_active: StyleBoxFlat
 func _ready() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
-	_load_shaders()
 	_setup_environment()
 	_build_room()
 	_build_cat()
@@ -81,10 +75,11 @@ func _process(delta: float) -> void:
 	_camera.position = Vector3(sin(_time * 0.35) * 0.5, 1.9 + sin(_time * 0.5) * 0.08, camera_z)
 	_camera.look_at(Vector3(0, 1.3, 0))
 
-	# Cat: tail wag + breathing.
-	for i in _tail_segments.size():
+	# Cat: tail wag + breathing. `_cat` is typed as Mittens, so the tail
+	# segments are read straight off him.
+	for i in _cat.tail_segments.size():
 		var wave := sin(_time * 2.6 - i * 0.6) * (0.10 + i * 0.04)
-		_tail_segments[i].rotation.z = _tail_curve[i] + wave
+		_cat.tail_segments[i].rotation.z = _tail_curve[i] + wave
 	_cat.scale.y = 1.0 + sin(_time * 2.0) * 0.015
 
 	# Mice: flyers hover and flap; walkers pace back and forth on two feet.
@@ -245,8 +240,14 @@ func _setup_ui() -> void:
 	for btn in [_play_button, _options_button, _exit_button]:
 		_style_button(btn)
 
+	# The click starts before the fade, so it is heard on the way out.
+	_sfx = UI_SFX.make_player()
+	add_child(_sfx)
+	_play_button.pressed.connect(_sfx.play)
 	_play_button.pressed.connect(_on_play_pressed)
+	_options_button.pressed.connect(_sfx.play)
 	_options_button.pressed.connect(_on_options_pressed)
+	_exit_button.pressed.connect(_sfx.play)
 	_exit_button.pressed.connect(_on_exit_pressed)
 
 	# Browsers can't quit.
@@ -314,66 +315,6 @@ func _setup_environment() -> void:
 	_sun.shadow_enabled = true
 
 
-# Small helpers so the scene-building code stays readable.
-func _sphere(r: float) -> SphereMesh:
-	var s := SphereMesh.new()
-	s.radius = r
-	s.height = r * 2.0
-	return s
-
-
-func _box(x: float, y: float, z: float) -> BoxMesh:
-	var b := BoxMesh.new()
-	b.size = Vector3(x, y, z)
-	return b
-
-
-func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = top
-	c.bottom_radius = bottom
-	c.height = h
-	return c
-
-
-func _capsule(r: float, h: float) -> CapsuleMesh:
-	var c := CapsuleMesh.new()
-	c.radius = r
-	c.height = h
-	return c
-
-
-func _torus(inner: float, outer: float) -> TorusMesh:
-	var t := TorusMesh.new()
-	t.inner_radius = inner
-	t.outer_radius = outer
-	return t
-
-
-func _mat(color: Color, glow: float = 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.85
-	if glow > 0.0:
-		m.emission_enabled = true
-		m.emission = color
-		m.emission_energy_multiplier = glow
-	return m
-
-
-func _add(parent: Node3D, mesh: Mesh, color: Color, pos: Vector3 = Vector3.ZERO,
-		rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE,
-		glow: float = 0.0) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = _mat(color, glow)
-	mi.position = pos
-	mi.rotation_degrees = rot_deg
-	mi.scale = scl
-	parent.add_child(mi)
-	return mi
-
-
 func _build_room() -> void:
 	var room := Node3D.new()
 	room.name = "Room"
@@ -382,48 +323,48 @@ func _build_room() -> void:
 	var wood := Color(0.55, 0.33, 0.18)
 
 	# Floor with plank seams.
-	_add(room, _box(30, 0.2, 20), Color(0.72, 0.48, 0.28), Vector3(0, -0.1, 0))
+	_kit.add(room, _kit.box(30, 0.2, 20), Color(0.72, 0.48, 0.28), Vector3(0, -0.1, 0))
 	for z in range(-9, 10):
-		_add(room, _box(30, 0.01, 0.04), Color(0.5, 0.3, 0.15), Vector3(0, 0.005, z))
+		_kit.add(room, _kit.box(30, 0.01, 0.04), Color(0.5, 0.3, 0.15), Vector3(0, 0.005, z))
 
 	# Striped wallpaper.
-	_add(room, _box(30, 7, 0.2), Color(1.0, 0.88, 0.78), Vector3(0, 3.5, -3.6))
+	_kit.add(room, _kit.box(30, 7, 0.2), Color(1.0, 0.88, 0.78), Vector3(0, 3.5, -3.6))
 	for i in range(-15, 15):
 		if i % 2 == 0:
-			_add(room, _box(1, 7, 0.02), Color(0.98, 0.78, 0.7), Vector3(i + 0.5, 3.5, -3.49))
-	_add(room, _box(30, 0.35, 0.12), wood, Vector3(0, 0.175, -3.45))
+			_kit.add(room, _kit.box(1, 7, 0.02), Color(0.98, 0.78, 0.7), Vector3(i + 0.5, 3.5, -3.49))
+	_kit.add(room, _kit.box(30, 0.35, 0.12), wood, Vector3(0, 0.175, -3.45))
 
 	# Window with a suspiciously holy glow.
-	_add(room, _box(2.6, 3.0, 0.12), wood, Vector3(-4.5, 3.4, -3.47))
-	_add(room, _box(2.2, 2.6, 0.06), Color(1.0, 0.97, 0.8), Vector3(-4.5, 3.4, -3.4), Vector3.ZERO, Vector3.ONE, GLOW_WINDOW)
-	_add(room, _box(2.2, 0.1, 0.08), wood, Vector3(-4.5, 3.4, -3.36))
-	_add(room, _box(0.1, 2.6, 0.08), wood, Vector3(-4.5, 3.4, -3.36))
-	_add(room, _box(3.0, 0.12, 0.4), wood, Vector3(-4.5, 2.0, -3.3))
+	_kit.add(room, _kit.box(2.6, 3.0, 0.12), wood, Vector3(-4.5, 3.4, -3.47))
+	_kit.add(room, _kit.box(2.2, 2.6, 0.06), Color(1.0, 0.97, 0.8), Vector3(-4.5, 3.4, -3.4), Vector3.ZERO, Vector3.ONE, GLOW_WINDOW)
+	_kit.add(room, _kit.box(2.2, 0.1, 0.08), wood, Vector3(-4.5, 3.4, -3.36))
+	_kit.add(room, _kit.box(0.1, 2.6, 0.08), wood, Vector3(-4.5, 3.4, -3.36))
+	_kit.add(room, _kit.box(3.0, 0.12, 0.4), wood, Vector3(-4.5, 2.0, -3.3))
 
 	# Couch.
 	var teal := Color(0.2, 0.55, 0.6)
-	_add(room, _box(3.2, 0.7, 1.4), teal, Vector3(4.8, 0.35, -2.55))
-	_add(room, _box(3.2, 1.0, 0.35), teal, Vector3(4.8, 1.2, -3.25))
-	_add(room, _box(0.4, 1.0, 1.4), teal.darkened(0.15), Vector3(3.0, 0.5, -2.55))
-	_add(room, _box(0.4, 1.0, 1.4), teal.darkened(0.15), Vector3(6.6, 0.5, -2.55))
-	_add(room, _box(2.8, 0.25, 1.1), teal.lightened(0.2), Vector3(4.8, 0.82, -2.45))
-	_add(room, _box(0.7, 0.7, 0.2), Color(1.0, 0.85, 0.3), Vector3(5.6, 1.3, -2.8), Vector3(0, 0, 20))
+	_kit.add(room, _kit.box(3.2, 0.7, 1.4), teal, Vector3(4.8, 0.35, -2.55))
+	_kit.add(room, _kit.box(3.2, 1.0, 0.35), teal, Vector3(4.8, 1.2, -3.25))
+	_kit.add(room, _kit.box(0.4, 1.0, 1.4), teal.darkened(0.15), Vector3(3.0, 0.5, -2.55))
+	_kit.add(room, _kit.box(0.4, 1.0, 1.4), teal.darkened(0.15), Vector3(6.6, 0.5, -2.55))
+	_kit.add(room, _kit.box(2.8, 0.25, 1.1), teal.lightened(0.2), Vector3(4.8, 0.82, -2.45))
+	_kit.add(room, _kit.box(0.7, 0.7, 0.2), Color(1.0, 0.85, 0.3), Vector3(5.6, 1.3, -2.8), Vector3(0, 0, 20))
 
 	# Framed picture of an angel mouse above the couch.
-	_add(room, _box(1.2, 1.5, 0.08), Color(0.8, 0.6, 0.2), Vector3(4.8, 3.6, -3.45))
-	_add(room, _box(1.0, 1.3, 0.03), Color(0.6, 0.8, 1.0), Vector3(4.8, 3.6, -3.4))
-	_add(room, _sphere(0.25), Color(0.95, 0.95, 0.95), Vector3(4.8, 3.45, -3.38))
-	_add(room, _torus(0.14, 0.2), HALO_GOLD, Vector3(4.8, 3.85, -3.38), Vector3(90, 0, 0), Vector3.ONE, GLOW_HALO)
+	_kit.add(room, _kit.box(1.2, 1.5, 0.08), Color(0.8, 0.6, 0.2), Vector3(4.8, 3.6, -3.45))
+	_kit.add(room, _kit.box(1.0, 1.3, 0.03), Color(0.6, 0.8, 1.0), Vector3(4.8, 3.6, -3.4))
+	_kit.add(room, _kit.sphere(0.25), Color(0.95, 0.95, 0.95), Vector3(4.8, 3.45, -3.38))
+	_kit.add(room, _kit.torus(0.14, 0.2), HALO_GOLD, Vector3(4.8, 3.85, -3.38), Vector3(90, 0, 0), Vector3.ONE, GLOW_HALO)
 
 	# Rug (cat's throne).
-	_add(room, _cyl(2.8, 2.8, 0.03), Color(0.55, 0.2, 0.3), Vector3(0, 0.015, 0.3))
-	_add(room, _cyl(2.2, 2.2, 0.035), Color(0.95, 0.78, 0.4), Vector3(0, 0.0175, 0.3))
-	_add(room, _cyl(1.7, 1.7, 0.04), Color(0.55, 0.2, 0.3), Vector3(0, 0.02, 0.3))
+	_kit.add(room, _kit.cyl(2.8, 2.8, 0.03), Color(0.55, 0.2, 0.3), Vector3(0, 0.015, 0.3))
+	_kit.add(room, _kit.cyl(2.2, 2.2, 0.035), Color(0.95, 0.78, 0.4), Vector3(0, 0.0175, 0.3))
+	_kit.add(room, _kit.cyl(1.7, 1.7, 0.04), Color(0.55, 0.2, 0.3), Vector3(0, 0.02, 0.3))
 
 	# Food bowl and yarn ball.
-	_add(room, _cyl(0.28, 0.22, 0.14), Color(0.85, 0.15, 0.2), Vector3(-2.6, 0.07, 1.8))
-	_add(room, _cyl(0.24, 0.24, 0.02), Color(0.45, 0.28, 0.15), Vector3(-2.6, 0.14, 1.8))
-	_add(room, _sphere(0.3), Color(0.9, 0.25, 0.4), Vector3(2.8, 0.3, 1.9))
+	_kit.add(room, _kit.cyl(0.28, 0.22, 0.14), Color(0.85, 0.15, 0.2), Vector3(-2.6, 0.07, 1.8))
+	_kit.add(room, _kit.cyl(0.24, 0.24, 0.02), Color(0.45, 0.28, 0.15), Vector3(-2.6, 0.14, 1.8))
+	_kit.add(room, _kit.sphere(0.3), Color(0.9, 0.25, 0.4), Vector3(2.8, 0.3, 1.9))
 
 	# Holy light pouring in from the window...
 	var holy := OmniLight3D.new()
@@ -442,165 +383,24 @@ func _build_room() -> void:
 	room.add_child(hell)
 
 
-func _load_shaders() -> void:
-	var dir: String = (get_script() as Script).resource_path.get_base_dir()
-	_toon_shader = load(dir.path_join("toon.gdshader"))
-	_outline_shader = load(dir.path_join("outline.gdshader"))
-
-
-## Builds a toon material (plus outline pass). Options (all optional):
-## rim, rim_strength, glow, glow_strength, outline (bool), outline_color,
-## outline_width, stripe {axis, freq, width, wobble, ymin, color}.
-func _toon_mat(color: Color, o: Dictionary = {}) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = _toon_shader
-	m.set_shader_parameter("base_color", color)
-	m.set_shader_parameter("rim_color", o.get("rim", CAT_RIM))
-	m.set_shader_parameter("rim_strength", o.get("rim_strength", 1.0))
-	if o.has("glow"):
-		m.set_shader_parameter("glow_color", o["glow"])
-		m.set_shader_parameter("glow_strength", o.get("glow_strength", 1.5))
-
-	var st: Dictionary = o.get("stripe", {})
-	if not st.is_empty():
-		m.set_shader_parameter("stripe_amount", 1.0)
-		m.set_shader_parameter("stripe_color", st.get("color", DARK_ORANGE))
-		m.set_shader_parameter("stripe_axis", st.get("axis", Vector3(0, 0, 1)))
-		m.set_shader_parameter("stripe_freq", st.get("freq", 4.0))
-		m.set_shader_parameter("stripe_width", st.get("width", 0.35))
-		m.set_shader_parameter("stripe_wobble", st.get("wobble", 0.3))
-		m.set_shader_parameter("stripe_y_min", st.get("ymin", -100.0))
-
-	if o.get("outline", true):
-		var ol := ShaderMaterial.new()
-		ol.shader = _outline_shader
-		ol.set_shader_parameter("outline_color", o.get("outline_color", OUTLINE_DARK))
-		ol.set_shader_parameter("outline_width", o.get("outline_width", 3.0))
-		m.next_pass = ol
-	return m
-
-
-func _add_toon(parent: Node3D, mesh: Mesh, color: Color, pos: Vector3 = Vector3.ZERO,
-		rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE,
-		o: Dictionary = {}) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = _toon_mat(color, o)
-	mi.position = pos
-	mi.rotation_degrees = rot_deg
-	mi.scale = scl
-	parent.add_child(mi)
-	return mi
-
-
 func _build_cat() -> void:
 	# Mittens lives in his own scene so the cutscene shows the same cat.
-	_cat = (load("res://mittens.tscn") as PackedScene).instantiate()
+	_cat = MITTENS_SCENE.instantiate()
 	_cat.position = Vector3(0, CAT_Y, 0.3)
 	_cat.rotation_degrees.y = -10.0
 	_world.add_child(_cat)
-	_tail_segments = _cat.get("tail_segments")
 
 
-## flying = big flapping wings; otherwise small folded wings and a walking pose.
-func _make_mouse(flying: bool, robe: Color, stole: Color) -> Node3D:
-	var m := Node3D.new()
-	var fur := Color(1.0, 0.98, 0.95)
-	var pink := Color(1.0, 0.65, 0.75)
-
-	var o := {"rim": MOUSE_RIM, "outline_color": MOUSE_LINE, "outline_width": 2.5}
-	var o_small := {"rim": MOUSE_RIM, "outline_color": MOUSE_LINE, "outline_width": 1.5}
-	var plain := {"rim_strength": 0.0, "outline": false}
-	var gold_o := {"rim": MOUSE_RIM, "outline_color": MOUSE_LINE, "outline_width": 1.5}
-
-	# The mouse stands upright and faces -Z so look_at() points its face at things.
-	# Its feet are at about y = -0.51 (see MOUSE_FOOT).
-
-	# --- Robe: long tunic with pleats, gold hem, gold collar, rope belt -----------
-	var folds := {"axis": Vector3(1, 0, 0), "freq": 6.0, "width": 0.18, "wobble": 0.15,
-		"color": robe.darkened(0.1)}
-	var robe_o := o.duplicate()
-	robe_o["stripe"] = folds
-	_add_toon(m, _cyl(0.15, 0.3, 0.55), robe, Vector3(0, -0.12, 0), Vector3.ZERO, Vector3.ONE, robe_o)
-	_add_toon(m, _sphere(0.2), robe, Vector3(0, 0.12, 0), Vector3.ZERO, Vector3(1.1, 0.8, 0.85), o)
-	_add_toon(m, _cyl(0.297, 0.31, 0.06), GOLD, Vector3(0, -0.365, 0), Vector3.ZERO, Vector3.ONE, gold_o)
-	_add_toon(m, _torus(0.11, 0.17), GOLD, Vector3(0, 0.22, 0), Vector3.ZERO, Vector3.ONE, gold_o)
-	_add_toon(m, _torus(0.176, 0.236), GOLD.darkened(0.15), Vector3(0, -0.05, 0), Vector3.ZERO, Vector3.ONE, gold_o)
-	_add_toon(m, _capsule(0.018, 0.24), GOLD.darkened(0.15), Vector3(0.07, -0.2, -0.245),
-		Vector3(12, 0, 0), Vector3.ONE, gold_o)
-
-	# --- Stole draped over the shoulders (the colored sash) ------------------------
-	for side in [-1, 1]:
-		_add_toon(m, _box(0.08, 0.45, 0.025), stole, Vector3(side * 0.075, -0.02, -0.195),
-			Vector3(15, 0, -side * 8), Vector3.ONE, o_small)
-
-	# --- Head: face, ears, whiskers ---------------------------------------------------
-	_add_toon(m, _sphere(0.19), fur, Vector3(0, 0.38, -0.02), Vector3.ZERO, Vector3.ONE, o)
-	_add_toon(m, _sphere(0.05), pink, Vector3(0, 0.36, -0.21), Vector3.ZERO, Vector3.ONE, o_small)
-
-	for side in [-1, 1]:
-		_add_toon(m, _cyl(0.1, 0.1, 0.03), fur, Vector3(side * 0.14, 0.55, -0.01),
-			Vector3(90, 0, 0), Vector3.ONE, o_small)
-		_add_toon(m, _cyl(0.065, 0.065, 0.03), pink, Vector3(side * 0.14, 0.55, -0.025),
-			Vector3(90, 0, 0), Vector3.ONE, plain)
-		_add_toon(m, _sphere(0.03), Color(0.05, 0.05, 0.05), Vector3(side * 0.07, 0.42, -0.185),
-			Vector3.ZERO, Vector3.ONE, plain)
-		_add_toon(m, _sphere(0.011), Color.WHITE, Vector3(side * 0.07 - 0.01, 0.435, -0.208),
-			Vector3.ZERO, Vector3.ONE,
-			{"rim_strength": 0.0, "outline": false, "glow": Color.WHITE, "glow_strength": GLOW_SPARKLE})
-		_add_toon(m, _sphere(0.03), Color(1.0, 0.7, 0.75), Vector3(side * 0.12, 0.33, -0.15),
-			Vector3.ZERO, Vector3(1.0, 0.6, 0.5), plain)
-		for j in 2:
-			_add_toon(m, _box(0.2, 0.008, 0.008), Color(0.55, 0.45, 0.45),
-				Vector3(side * 0.17, 0.34 + j * 0.03, -0.15), Vector3(0, 0, side * (j * 2 - 1) * 12),
-				Vector3.ONE, plain)
-
-		# Sleeves leading to paws held together in front, as if praying.
-		var shoulder := Vector3(side * 0.19, 0.14, -0.02)
-		var hand := Vector3(side * 0.045, 0.05, -0.25)
-		var d := hand - shoulder
-		var sleeve := _add_toon(m, _cyl(0.085, 0.05, d.length()), robe, shoulder + d * 0.5,
-			Vector3.ZERO, Vector3.ONE, o_small)
-		sleeve.basis = Basis(Quaternion(Vector3.UP, d.normalized()))
-		_add_toon(m, _sphere(0.05), pink, hand, Vector3.ZERO, Vector3.ONE, o_small)
-
-		# Little pink feet peeking out from under the hem (animated when walking).
-		var foot := _add_toon(m, _sphere(0.07), pink, Vector3(side * 0.1, -0.47, -0.08),
-			Vector3.ZERO, Vector3(1.0, 0.6, 1.5), o_small)
-		m.set_meta("foot_l" if side < 0 else "foot_r", foot)
-
-		# Wings hang off a shoulder pivot so they can flap.
-		var pivot := Node3D.new()
-		pivot.position = Vector3(side * 0.1, 0.2, 0.15)
-		m.add_child(pivot)
-		if flying:
-			for f in 3:
-				_add_toon(pivot, _sphere(0.24 - f * 0.035), Color.WHITE,
-					Vector3(side * (0.18 + f * 0.15), f * 0.03, f * 0.06), Vector3.ZERO,
-					Vector3(1.0, 0.25, 0.55), o_small)
-			m.set_meta("wing_l" if side < 0 else "wing_r", pivot)
-		else:
-			# Small wings folded up against the back.
-			for f in 2:
-				_add_toon(pivot, _sphere(0.13 - f * 0.025), Color.WHITE,
-					Vector3(side * (0.1 + f * 0.09), 0.0, f * 0.03), Vector3.ZERO,
-					Vector3(1.0, 0.3, 0.6), o_small)
-			pivot.rotation.z = side * 1.2
-
-	# Curly tail poking out behind the robe.
-	_add_toon(m, _capsule(0.02, 0.35), pink, Vector3(0, -0.36, 0.3), Vector3(70, 0, 0), Vector3.ONE, o_small)
-	_add_toon(m, _sphere(0.035), pink, Vector3(0, -0.25, 0.45), Vector3.ZERO, Vector3.ONE, o_small)
-
-	# Halo.
-	_add_toon(m, _torus(0.11, 0.17), HALO_GOLD, Vector3(0, 0.76, -0.02), Vector3.ZERO, Vector3.ONE,
-		{"rim_strength": 0.0, "outline": false, "glow": HALO_GOLD, "glow_strength": GLOW_HALO})
+## The mouse scene, dressed in the robe and stole for this index.
+func _make_mouse(flying: bool, index: int) -> HolyMouse:
+	var m := HOLY_MOUSE_SCENE.instantiate() as HolyMouse
+	m.flying = flying
+	m.robe = HolyMouse.ROBES[index % HolyMouse.ROBES.size()]
+	m.stole = HolyMouse.STOLES[index % HolyMouse.STOLES.size()]
 	return m
 
 
 func _build_mice() -> void:
-	var robes: Array[Color] = [Color(1.0, 0.98, 0.95), Color(0.97, 0.93, 0.82), Color(0.82, 0.9, 1.0)]
-	var stoles: Array[Color] = [GOLD, Color(0.62, 0.42, 0.88), Color(0.35, 0.65, 0.95), Color(0.9, 0.3, 0.35)]
-
 	# Flyers hover in the air and flap their wings.
 	var flyers: Array[Vector3] = [Vector3(-2.7, 3.0, 0.6), Vector3(2.8, 3.1, -0.2)]
 	# Walkers pace on the floor. Each Vector3 is (center x, z, half path length).
@@ -611,11 +411,11 @@ func _build_mice() -> void:
 
 	var idx := 0
 	for pos in flyers:
-		var m := _make_mouse(true, robes[idx % robes.size()], stoles[idx % stoles.size()])
+		var m := _make_mouse(true, idx)
 		_world.add_child(m)
 		m.position = pos
 		m.look_at(Vector3(0, 1.4, 0.3))
-		m.scale = Vector3.ONE * MOUSE_SCALE
+		m.scale = Vector3.ONE * HolyMouse.SCALE
 		m.set_meta("kind", "flyer")
 		m.set_meta("home", pos)
 		m.set_meta("phase", idx * 1.3)
@@ -623,11 +423,11 @@ func _build_mice() -> void:
 		idx += 1
 
 	for w in walkers:
-		var m := _make_mouse(false, robes[idx % robes.size()], stoles[idx % stoles.size()])
+		var m := _make_mouse(false, idx)
 		_world.add_child(m)
-		var home := Vector3(w.x, MOUSE_FOOT * MOUSE_SCALE, w.y)
+		var home := Vector3(w.x, HolyMouse.FOOT * HolyMouse.SCALE, w.y)
 		m.position = home
-		m.scale = Vector3.ONE * MOUSE_SCALE
+		m.scale = Vector3.ONE * HolyMouse.SCALE
 		m.set_meta("kind", "walker")
 		m.set_meta("home", home)
 		m.set_meta("range", w.z)
