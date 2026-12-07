@@ -315,7 +315,7 @@ func _strike() -> void:
 ## the bite lands in 0.1 s while its light takes 0.3 s to die. Every pose is one
 ## call, so the windup, the strike and the settle cannot drift apart.
 func _pose(rot_x: float, stretch: Vector3, wings: float, light: float,
-		time: float, trans := Tween.TRANS_SINE, ease := Tween.EASE_OUT,
+		time: float, trans := Tween.TRANS_SINE, easing := Tween.EASE_OUT,
 		fade := 0.0) -> void:
 	_kill_pose()
 	if fade <= 0.0:
@@ -323,7 +323,7 @@ func _pose(rot_x: float, stretch: Vector3, wings: float, light: float,
 	var base := Vector3.ONE * HolyMouse.SCALE
 	_pose_tween = create_tween()
 	_pose_tween.tween_property(_model, "rotation:x", rot_x, time)\
-		.set_trans(trans).set_ease(ease)
+		.set_trans(trans).set_ease(easing)
 	_pose_tween.parallel().tween_property(_model, "scale",
 		Vector3(base.x * stretch.x, base.y * stretch.y, base.z * stretch.z), time)
 	_pose_tween.parallel().tween_property(_tell_light, "light_energy", light, fade)

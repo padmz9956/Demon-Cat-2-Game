@@ -9,6 +9,10 @@ extends Control
 ## the HUD only draws what it is told. Hearts are drawn by hand - two lobes and
 ## a point - so there is no texture, font or art asset to import.
 ##
+## notify() runs one line of news across the middle of the screen in the same
+## lettering, then takes it away again, so the level can say something once
+## without owning a second overlay.
+##
 ## game.gd builds it through preload("res://hud.gd") rather than a class name,
 ## so the level still parses on a checkout whose class cache has not caught up.
 ##
@@ -22,8 +26,19 @@ const HEARTS := 5
 const HEART_SIZE := Vector2(36.0, 34.0)
 const HEART_GAP := 8
 
+## The news line: how long it takes to arrive, how long it rests, and how long
+## it takes to go.
+const NOTICE_IN := 0.35
+const NOTICE_HOLD := 3.2
+const NOTICE_OUT := 0.7
+## How far above the middle of the screen it sits, so it clears the cat and the
+## lines the tutorial draws along the bottom.
+const NOTICE_RISE := 170.0
+
 var _lives_label: Label
 var _hearts: Array = []
+var _notice: Label
+var _notice_tween: Tween
 
 
 func _ready() -> void:
@@ -85,6 +100,34 @@ func _build() -> void:
 		heart.custom_minimum_size = HEART_SIZE
 		hearts_row.add_child(heart)
 		_hearts.append(heart)
+
+	# The news line: one label across the screen, empty until there is something
+	# to say, added last so it draws over the counter and the hearts.
+	_notice = _label("", 64, CREAM, 26)
+	_notice.name = "Notice"
+	_notice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_notice.offset_top = -NOTICE_RISE
+	_notice.offset_bottom = -NOTICE_RISE
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.modulate.a = 0.0
+	add_child(_notice)
+
+
+## Says one thing across the screen and takes it away again on its own, so the
+## caller never has to clear it. A second call replaces the first.
+func notify(text: String) -> void:
+	if _notice == null:
+		return
+	_notice.text = text
+	if _notice_tween != null and _notice_tween.is_valid():
+		_notice_tween.kill()
+	_notice.modulate.a = 0.0
+	_notice_tween = create_tween()
+	_notice_tween.tween_property(_notice, "modulate:a", 1.0, NOTICE_IN)
+	_notice_tween.tween_interval(NOTICE_HOLD)
+	_notice_tween.tween_property(_notice, "modulate:a", 0.0, NOTICE_OUT)
 
 
 func _label(text: String, font_size: int, color: Color, outline: int) -> Label:

@@ -75,7 +75,10 @@ func _build() -> void:
 		"color": robe.darkened(0.1)}
 	var robe_o := o.duplicate()
 	robe_o["stripe"] = folds
-	_kit.add_toon(body, _kit.cyl(0.15, 0.3, 0.55), robe, Vector3(0, -0.12, 0),
+	# The skirt stops two centimetres short of the gold hem's underside rather
+	# than ending in the same plane as it: two discs in one plane, both facing
+	# down, would shimmer along the hemline whenever he is seen from below.
+	_kit.add_toon(body, _kit.cyl(0.15, 0.3, 0.53), robe, Vector3(0, -0.11, 0),
 		Vector3.ZERO, Vector3.ONE, robe_o)
 	_kit.add_toon(body, _kit.sphere(0.2), robe, Vector3(0, 0.12, 0), Vector3.ZERO,
 		Vector3(1.1, 0.8, 0.85), o)

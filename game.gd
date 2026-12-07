@@ -25,7 +25,15 @@ extends Node3D
 ## first step (hud.gd: the life counter and five hearts), and five mice are
 ## posted through the three rooms. They keep house until the cat comes close,
 ## then hunt him, so the house is explored room by room rather than met as one
-## swarm.
+## swarm. Downing the last of the five runs a line across the screen, so the
+## player is told the house is clear. The level's song plays across all three
+## passes and loops for as long as the run lasts (level_music.gd).
+##
+## The house is drawn on one scale key (HOUSE_SCALE): every wall, door, fixture
+## and piece of furniture is the real thing at twice its size. The walls are
+## single meshes with their openings cut out of them, so the archway is part of
+## the wall it stands in - its reveal as solid as the paint beside it - rather
+## than a ring of blocks dropped into a square hole.
 ##
 ## The last heart costs a life: the house fades out and is played again with a
 ## full set of hearts and five fresh mice. The third life lost ends the run on
@@ -35,8 +43,8 @@ extends Node3D
 ## TV and a lost life cause; main_menu.gd sets them back for a new run.
 ##
 ## Files: game.gd, game.tscn, player.gd, player.tscn, tutorial.gd, hud.gd,
-## game_over.gd, mittens.gd, mittens.tscn, enemy_mouse.gd, enemy_mouse.tscn and
-## the shared toon kit.
+## game_over.gd, mittens.gd, mittens.tscn, enemy_mouse.gd, enemy_mouse.tscn,
+## level_music.gd and the shared toon kit.
 
 const ToonKit := preload("res://toon_kit.gd")
 
@@ -44,19 +52,35 @@ const HALL_X := 13.0   # half width: the side walls stand at x = +-HALL_X
 const HALL_Z := 12.0   # half depth: the end walls stand at z = +-HALL_Z
 const WALL_H := 7.0
 
+## The scale key. Every fixture, door and piece of furniture in the house is the
+## real thing at twice its size - a 0.9 m counter stands 1.8 m high, a 0.45 m
+## seat 0.9 m, a 1.4 m door 2.8 m - and the rooms are measured on the same key,
+## so the house reads as one size instead of furniture at one scale inside walls
+## at another. Heights are from the floor; to retune the whole house, change this
+## and the dimensions drawn from it, not the code.
+const HOUSE_SCALE := 2.0
+## Wall thickness, mesh and collision alike: a real 0.15 m wall, doubled. The
+## doorways and the archway are cut through it, so their reveals are real jambs.
+const WALL_T := 0.15 * HOUSE_SCALE
+
 ## The rest of the house, measured off the living room walls it opens through.
 ## The kitchen is beyond the left wall, through an open doorway; the entry hall
 ## and its front door are beyond the front wall, through an archway.
 const KITCHEN_W := 10.0    # how far the kitchen reaches past x = -HALL_X
 const KITCHEN_Z := 7.0     # the kitchen's half depth
 const DOOR_W := 3.6        # the open doorway into the kitchen: width, height
-const DOOR_H := 5.0
+const DOOR_H := 5.0        # a 1.8 x 2.5 m opening at house scale
 const ENTRY_W := 9.0       # the entry hall's width
 const ENTRY_D := 8.0       # how far it reaches past z = HALL_Z
-const ARCH_W := 3.6        # the archway's width
+const ARCH_W := 3.6        # the archway's width: a 1.8 m opening, doubled
 const ARCH_SPRING := 2.9   # where its curve starts, so the crown sits at 4.7
+const ARCH_RISE := ARCH_W / 2.0  # the radius of that semicircular head
 const FRONT_DOOR_W := 2.8  # the front door in the entry hall
-const FRONT_DOOR_H := 4.8
+const FRONT_DOOR_H := 4.8  # the leaf; a 0.9 m transom sits over it
+## How much taller than the leaf the door's opening runs: the transom bar and
+## the glazing over it, so the transom is a real hole in the wall, not a pane
+## painted onto it.
+const TRANSOM_H := 0.9
 
 const WOOD := Color(0.55, 0.33, 0.18)
 const TEAL := Color(0.2, 0.55, 0.6)
@@ -139,6 +163,9 @@ func _ready() -> void:
 	_setup_environment()
 	_build_house()
 	_fade_in()
+	# The song belongs to the level, not to the room: the first pass starts it and
+	# the later passes pick it up where it left off (level_music.gd, an autoload).
+	LevelMusic.ensure_playing()
 	# The mice are not spawned yet in phase 1, so these can listen from the start.
 	_player.struck.connect(_on_claw_struck)
 	_player.hurt.connect(_on_player_hurt)
@@ -332,6 +359,7 @@ func _spawn_house_mice() -> void:
 	for i in HOUSE_MICE.size():
 		var spot: Vector3 = HOUSE_MICE[i][0]
 		var mouse = _add_mouse(i, spot, HOUSE_MICE[i][1])
+		mouse.defeated.connect(_on_mouse_defeated)
 		_asleep.append(mouse)
 
 
@@ -389,6 +417,7 @@ func _lose_life() -> void:
 ## No lives left: the screen names the level and offers the two ways out, over
 ## the black. The tree pauses, so the room behind it holds still.
 func _show_game_over() -> void:
+	LevelMusic.stop()  # the run is over; a restart brings the song back
 	var over = GAME_OVER_SCRIPT.new()
 	over.name = "GameOver"
 	over.level_name = LEVEL_NAME
@@ -410,6 +439,7 @@ func _restart_level() -> void:
 
 ## Main Menu: the title screen, with the run reset behind it.
 func _to_main_menu() -> void:
+	LevelMusic.stop()
 	lives = START_LIVES
 	hud_active = false
 	phase = 1
@@ -417,9 +447,15 @@ func _to_main_menu() -> void:
 	get_tree().change_scene_to_file("res://main_menu.tscn")
 
 
-## A training mouse fell: once the pair is down and the claw has been taught,
-## the practice is over.
+## A mouse fell. In the house the last of the five is the news that the level
+## is clear; in the practice room the pair going down ends the practice. A
+## dying mouse leaves the enemy group before it says so, so the group itself is
+## the count and an empty one is the last mouse.
 func _on_mouse_defeated() -> void:
+	if phase == 3:
+		if get_tree().get_nodes_in_group(&"enemy").is_empty():
+			_hud.notify("The house is clear - all five mice are down.")
+		return
 	_mice_left = maxi(_mice_left - 1, 0)
 	_maybe_start_level_one()
 
@@ -465,6 +501,11 @@ func _build_living_room(house: Node3D) -> void:
 	room.name = "LivingRoom"
 	house.add_child(room)
 	var paint := Color(0.98, 0.84, 0.74)
+	# The inner faces of the four walls: everything is dressed against these.
+	var back := -HALL_Z + WALL_T / 2.0     # -11.85
+	var front := HALL_Z - WALL_T / 2.0     # 11.85
+	var left := -HALL_X + WALL_T / 2.0     # -12.85
+	var right := HALL_X - WALL_T / 2.0     # 12.85
 
 	# Floor: the menu's wood, with plank seams.
 	_kit.add(room, _kit.box(HALL_X * 2.0, 0.2, HALL_Z * 2.0), Color(0.7, 0.46, 0.27),
@@ -473,66 +514,60 @@ func _build_living_room(house: Node3D) -> void:
 		_kit.add(room, _kit.box(HALL_X * 2.0, 0.01, 0.04), Color(0.5, 0.3, 0.15),
 			Vector3(0, 0.005, z))
 
-	# Striped wallpaper at the back; the walls it opens through are plain paint.
-	_kit.add(room, _kit.box(HALL_X * 2.0, WALL_H, 0.2), Color(1.0, 0.88, 0.78),
+	# Striped wallpaper on the back wall; the walls the room opens through are
+	# plain paint, so the ways out read first.
+	_kit.add(room, _kit.box(HALL_X * 2.0, WALL_H, WALL_T), Color(1.0, 0.88, 0.78),
 		Vector3(0, WALL_H / 2.0, -HALL_Z))
 	for i in range(-13, 14):
 		if i % 2 == 0:
 			_kit.add(room, _kit.box(0.9, WALL_H, 0.03), Color(0.98, 0.78, 0.7),
-				Vector3(i + 0.45, WALL_H / 2.0, -HALL_Z + 0.11))
-
-	# The left wall, open in the middle: the doorway into the kitchen. What is
-	# left of it stands either side of the gap, with a header over the top.
-	var side_len := HALL_Z - DOOR_W / 2.0           # 10.2, each side of the gap
-	var side_mid := (HALL_Z + DOOR_W / 2.0) / 2.0   # and where each one centres
-	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(0.2, WALL_H, side_len), paint,
-			Vector3(-HALL_X, WALL_H / 2.0, side * side_mid))
-	_kit.add(room, _kit.box(0.2, WALL_H - DOOR_H, DOOR_W), paint,
-		Vector3(-HALL_X, (WALL_H + DOOR_H) / 2.0, 0))
-	# A wood casing round the opening, on the living room side.
-	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(0.16, DOOR_H, 0.22), WOOD,
-			Vector3(-HALL_X + 0.14, DOOR_H / 2.0, side * (DOOR_W / 2.0 + 0.08)))
-	_kit.add(room, _kit.box(0.16, 0.22, DOOR_W + 0.32), WOOD,
-		Vector3(-HALL_X + 0.14, DOOR_H + 0.05, 0))
+				Vector3(i + 0.45, WALL_H / 2.0, back + 0.02))
 
 	# The right wall, solid.
-	_kit.add(room, _kit.box(0.2, WALL_H, HALL_Z * 2.0), paint,
+	_kit.add(room, _kit.box(WALL_T, WALL_H, HALL_Z * 2.0), paint,
 		Vector3(HALL_X, WALL_H / 2.0, 0))
 
-	# The front wall, arched in the middle: the way to the entry hall. It stands
-	# either side of the opening, with a header over the crown of the arch.
-	var front_len := HALL_X - ARCH_W / 2.0          # 11.2, each side of the arch
-	var front_mid := (HALL_X + ARCH_W / 2.0) / 2.0  # and where each one centres
-	var crown := ARCH_SPRING + ARCH_W / 2.0         # 4.7
-	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(front_len, WALL_H, 0.2), Color(0.95, 0.8, 0.7),
-			Vector3(side * front_mid, WALL_H / 2.0, HALL_Z))
-	_kit.add(room, _kit.box(ARCH_W, WALL_H - crown + 0.2, 0.2), Color(0.95, 0.8, 0.7),
-		Vector3(0, (WALL_H + crown - 0.2) / 2.0, HALL_Z))
-	# The arch itself: nine wood blocks standing on the curve, springing from
-	# the wall either side of the opening.
-	for i in 9:
-		var a := PI * (1.0 - float(i) / 8.0)
-		_kit.add(room, _kit.box(0.36, 0.72, 0.44), WOOD,
-			Vector3(cos(a) * ARCH_W / 2.0, ARCH_SPRING + sin(a) * ARCH_W / 2.0, HALL_Z),
-			Vector3(0, 0, rad_to_deg(a)))
+	# The left wall, with the doorway into the kitchen cut through it and cased
+	# on both faces. The header over it is the wall's own mesh, not a box laid
+	# over a hole.
+	_opening_wall(room, Vector3(HALL_Z * 2.0, WALL_H, WALL_T),
+		Rect2(0.0, 0.0, DOOR_W, DOOR_H), 0.0, paint,
+		Vector3(-HALL_X, 0.0, 0.0), 90.0)
+	_cased_opening(room, Vector3(-HALL_X, 0.0, 0.0), 90.0, DOOR_W, DOOR_H)
+
+	# The front wall, arched in the middle: the way to the entry hall. Each face
+	# of the wall gets a casing that follows the curve, so the arch is trimmed on
+	# both sides of the opening.
+	_opening_wall(room, Vector3(HALL_X * 2.0, WALL_H, WALL_T),
+		Rect2(0.0, 0.0, ARCH_W, ARCH_SPRING), ARCH_RISE, paint,
+		Vector3(0.0, 0.0, HALL_Z), 0.0)
+	_arch_casing(room, ARCH_RISE, ARCH_SPRING, 0.18, 0.06, WOOD,
+		Vector3(0.0, 0.0, front), 180.0)
+	_arch_casing(room, ARCH_RISE, ARCH_SPRING, 0.18, 0.06, WOOD,
+		Vector3(0.0, 0.0, HALL_Z + WALL_T / 2.0), 0.0)
 
 	# The ceiling: the camera can look up, and there was nothing over the room.
-	# It casts shadows, so the room is properly closed and the sun only lights
-	# the outside; the ceiling lamps below make up what the sun used to bring in.
 	_kit.add(room, _kit.box(HALL_X * 2.0, 0.3, HALL_Z * 2.0), CEILING,
 		Vector3(0, WALL_H + 0.15, 0))
 
-	# Baseboards, broken where the room opens through.
-	_kit.add(room, _kit.box(HALL_X * 2.0, 0.4, 0.1), WOOD, Vector3(0, 0.2, -HALL_Z + 0.15))
+	# Baseboards, broken where the room opens through: a 2 cm board on the scale
+	# key, thin enough that a casing stands proud of it where they meet, and
+	# stopped clear of the openings so no end face lies in a jamb's plane.
+	var front_len := HALL_X - ARCH_W / 2.0 - 0.02    # 2 cm short of the arch
+	var front_mid := (ARCH_W / 2.0 + 0.02 + HALL_X) / 2.0
+	# The side runs stop at the inner face of the front and back boards; laid
+	# through them, the two tops would share a plane and flicker in the corners.
+	var side_end := HALL_Z - WALL_T / 2.0 - 0.04     # 11.81, their inner face
+	var side_len := side_end - DOOR_W / 2.0 - 0.02        # and 2 cm clear of the casing
+	var side_mid := (DOOR_W / 2.0 + 0.02 + side_end) / 2.0
+	_kit.add(room, _kit.box(HALL_X * 2.0, 0.4, 0.04), WOOD, Vector3(0, 0.2, back + 0.02))
 	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(front_len, 0.4, 0.1), WOOD,
-			Vector3(side * front_mid, 0.2, HALL_Z - 0.15))
-		_kit.add(room, _kit.box(0.1, 0.4, side_len), WOOD,
-			Vector3(-HALL_X + 0.15, 0.2, side * side_mid))
-	_kit.add(room, _kit.box(0.1, 0.4, HALL_Z * 2.0), WOOD, Vector3(HALL_X - 0.15, 0.2, 0))
+		_kit.add(room, _kit.box(front_len, 0.4, 0.04), WOOD,
+			Vector3(side * front_mid, 0.2, front - 0.02))
+		_kit.add(room, _kit.box(0.04, 0.4, side_len), WOOD,
+			Vector3(left + 0.02, 0.2, side * side_mid))
+	_kit.add(room, _kit.box(0.04, 0.4, side_end * 2.0), WOOD,
+		Vector3(right - 0.02, 0.2, 0))
 
 	# Two soft ceiling lamps stand in for the lost sun. They cast no shadows of
 	# their own: they are here to fill the room evenly, not to mark anything.
@@ -544,96 +579,133 @@ func _build_living_room(house: Node3D) -> void:
 		fill.omni_range = 20.0
 		room.add_child(fill)
 
-	# The holy window from the menu, glowing on the back wall.
-	var wx := -8.6
-	_kit.add(room, _kit.box(3.0, 3.4, 0.14), WOOD, Vector3(wx, 3.6, -HALL_Z + 0.12))
-	# A mild glow: the pane lights the wall without blooming over the frame
-	# and muntins in front of it.
-	_kit.add(room, _kit.box(2.6, 3.0, 0.06), Color(1.0, 0.97, 0.8),
-		Vector3(wx, 3.6, -HALL_Z + 0.2), Vector3.ZERO, Vector3.ONE, 1.1)
-	_kit.add(room, _kit.box(2.6, 0.09, 0.08), WOOD, Vector3(wx, 3.6, -HALL_Z + 0.25))
-	_kit.add(room, _kit.box(0.09, 3.0, 0.08), WOOD, Vector3(wx, 3.6, -HALL_Z + 0.25))
-	_kit.add(room, _kit.box(3.2, 0.16, 0.4), WOOD, Vector3(wx, 1.86, -HALL_Z + 0.28))
+	# The holy window from the menu, glowing on the back wall: a 1.5 m window on
+	# the scale key, with an architrave round it and a projecting sill.
+	# A hand off the stripe centres, so no edge of the window or its casing lands
+	# in the same plane as the edge of a stripe behind it.
+	var wx := -8.65
+	var win_w := 3.0
+	var win_h := 3.2
+	var win_y := 3.4
+	_kit.add(room, _kit.box(win_w, win_h, 0.14), WOOD, Vector3(wx, win_y, back - 0.03))
+	# The pane laps the frame's face and the muntins lap the pane: nothing is
+	# set flush against what it is fixed to, so nothing flickers.
+	_kit.add(room, _kit.box(win_w - 0.4, win_h - 0.4, 0.06), Color(1.0, 0.97, 0.8),
+		Vector3(wx, win_y, back + 0.02), Vector3.ZERO, Vector3.ONE, 1.1)
+	_kit.add(room, _kit.box(win_w - 0.38, 0.14, 0.08), WOOD, Vector3(wx, win_y, back + 0.07))
+	_kit.add(room, _kit.box(0.14, win_h - 0.38, 0.10), WOOD, Vector3(wx, win_y, back + 0.085))
+	_kit.add(room, _kit.box(win_w + 0.34, 0.17, 0.07), WOOD,
+		Vector3(wx, win_y + win_h / 2.0 + 0.085, back + 0.035))
+	for side in [-1.0, 1.0]:
+		_kit.add(room, _kit.box(0.17, win_h, 0.07), WOOD,
+			Vector3(wx + side * (win_w / 2.0 + 0.085), win_y, back + 0.035))
+	_kit.add(room, _kit.box(win_w + 0.5, 0.14, 0.3), WOOD,
+		Vector3(wx, win_y - win_h / 2.0 - 0.07, back + 0.15))
 
 	var holy := OmniLight3D.new()
-	holy.position = Vector3(wx, 3.2, -HALL_Z + 1.2)
+	holy.position = Vector3(wx, 3.2, back + 1.2)
 	holy.light_color = Color(1.0, 0.9, 0.6)
 	holy.light_energy = 1.5
 	holy.omni_range = 10.0
 	room.add_child(holy)
 
-	# The TV, on a sideboard against the back wall.
-	_kit.add(room, _kit.box(4.6, 0.9, 0.95), WOOD, Vector3(0, 0.45, -HALL_Z + 1.05))
-	_kit.add(room, _kit.box(4.2, 0.06, 0.85), WOOD.darkened(0.25), Vector3(0, 0.92, -HALL_Z + 1.05))
+	# The TV on its sideboard against the back wall: a 1.75 m screen on a 1.2 m
+	# unit, filling the wall between the window and the arch.
+	var board_z := back + 0.5    # -11.35, its back against the wall
+	_kit.add(room, _kit.box(3.6, 1.15, 1.0), WOOD, Vector3(0, 0.575, board_z))
+	_kit.add(room, _kit.box(3.7, 0.07, 1.06), WOOD.darkened(0.2), Vector3(0, 1.185, board_z))
 	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(0.08, 0.9, 0.08), GOLD, Vector3(side * 2.2, 0.45, -HALL_Z + 0.65))
-	_kit.add(room, _kit.box(3.5, 2.05, 0.16), Color(0.12, 0.1, 0.14), Vector3(0, 2.0, -HALL_Z + 1.15))
-	_kit.add(room, _kit.box(3.15, 1.75, 0.05), Color(0.45, 0.7, 1.0),
-		Vector3(0, 2.0, -HALL_Z + 1.24), Vector3.ZERO, Vector3.ONE, 1.4)
+		_kit.add(room, _kit.box(1.5, 0.85, 0.04), WOOD.darkened(0.12),
+			Vector3(side * 0.9, 0.6, board_z + 0.52))
+		_kit.add(room, _kit.box(0.06, 0.06, 0.26), GOLD,
+			Vector3(side * 0.35, 0.7, board_z + 0.56))
+	_kit.add(room, _kit.box(3.35, 1.95, 0.14), Color(0.12, 0.1, 0.14),
+		Vector3(0, 2.2, board_z + 0.1))
+	_kit.add(room, _kit.box(3.05, 1.7, 0.05), Color(0.45, 0.7, 1.0),
+		Vector3(0, 2.2, board_z + 0.19), Vector3.ZERO, Vector3.ONE, 1.4)
 	# A cartoon angel mouse on the screen.
-	_kit.add(room, _kit.sphere(0.28), Color(0.95, 0.95, 0.95), Vector3(0, 2.1, -HALL_Z + 1.3))
-	_kit.add(room, _kit.torus(0.1, 0.15), GOLD, Vector3(0, 2.42, -HALL_Z + 1.3),
+	_kit.add(room, _kit.sphere(0.3), Color(0.95, 0.95, 0.95), Vector3(0, 2.3, board_z + 0.24))
+	_kit.add(room, _kit.torus(0.1, 0.16), GOLD, Vector3(0, 2.66, board_z + 0.24),
 		Vector3(90, 0, 0), Vector3.ONE, 1.5)
 
 	var tv_light := OmniLight3D.new()
-	tv_light.position = Vector3(0, 1.8, -HALL_Z + 2.4)
+	tv_light.position = Vector3(0, 2.0, board_z + 2.2)
 	tv_light.light_color = Color(0.45, 0.7, 1.0)
 	tv_light.light_energy = 1.4
 	tv_light.omni_range = 9.0
 	room.add_child(tv_light)
 
-	# The couch, facing the TV.
-	_kit.add(room, _kit.box(3.8, 0.7, 1.5), TEAL, Vector3(0, 0.35, 0.9))
-	_kit.add(room, _kit.box(3.8, 1.1, 0.4), TEAL, Vector3(0, 1.05, 1.65))
+	# The couch, facing the TV: a 2.2 m three-seater on the scale key, 0.9 m to
+	# the seat and 1.7 m to the top of the back.
+	var couch_z := 1.0
+	var couch_front := couch_z - 0.95   # 0.05, the edge nearest the TV
+	_kit.add(room, _kit.box(4.4, 0.68, 1.9), TEAL, Vector3(0, 0.34, couch_z))
 	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(0.4, 1.05, 1.5), TEAL.darkened(0.15), Vector3(side * 1.9, 0.52, 0.9))
-		_kit.add(room, _kit.box(1.55, 0.24, 1.1), TEAL.lightened(0.2), Vector3(side * 0.82, 0.8, 0.85))
-	_kit.add(room, _kit.box(0.62, 0.5, 0.22), Color(1.0, 0.85, 0.3), Vector3(1.15, 1.0, 1.35),
-		Vector3(0, 25, 12))
+		# The cushions stop short of the arms, and the arms stand on the base
+		# instead of running down through it: two boxes sharing a face plane
+		# flicker against each other, so no two of these meet flush.
+		_kit.add(room, _kit.box(1.65, 0.22, 1.62), TEAL.lightened(0.15),
+			Vector3(side * 0.9, 0.79, couch_z - 0.1))
+		_kit.add(room, _kit.box(0.45, 0.6, 1.9), TEAL.darkened(0.12),
+			Vector3(side * 1.975, 0.98, couch_z))
+	_kit.add(room, _kit.box(4.3, 1.02, 0.55), TEAL, Vector3(0, 1.19, couch_z + 0.665))
+	_kit.add(room, _kit.box(0.72, 0.7, 0.26), Color(1.0, 0.85, 0.3),
+		Vector3(1.25, 1.03, couch_z + 0.3), Vector3(0, 18, 10))
 
-	# The rug, and the coffee table on it.
-	_kit.add(room, _kit.cyl(4.2, 4.2, 0.03), Color(0.55, 0.2, 0.3), Vector3(0, 0.015, -4.6))
-	_kit.add(room, _kit.cyl(3.5, 3.5, 0.035), Color(0.95, 0.78, 0.4), Vector3(0, 0.018, -4.6))
-	_kit.add(room, _kit.cyl(2.7, 2.7, 0.04), Color(0.55, 0.2, 0.3), Vector3(0, 0.02, -4.6))
-
-	var table_z := -5.6
-	_kit.add(room, _kit.box(2.8, 0.12, 1.6), WOOD, Vector3(0, 0.54, table_z))
-	_kit.add(room, _kit.box(2.3, 0.08, 1.2), WOOD.darkened(0.2), Vector3(0, 0.24, table_z))
+	# The rug in front of the couch, and the coffee table on it: a 1.1 m table on
+	# the scale key, one gap off the couch instead of stranded mid-floor.
+	var table_z := couch_front - 1.5   # -1.45
+	_kit.add(room, _kit.cyl(2.4, 2.4, 0.03), Color(0.55, 0.2, 0.3),
+		Vector3(0, 0.015, table_z))
+	_kit.add(room, _kit.cyl(2.0, 2.0, 0.035), Color(0.95, 0.78, 0.4),
+		Vector3(0, 0.018, table_z))
+	_kit.add(room, _kit.cyl(1.6, 1.6, 0.04), Color(0.55, 0.2, 0.3),
+		Vector3(0, 0.02, table_z))
+	_kit.add(room, _kit.box(2.2, 0.1, 1.2), WOOD, Vector3(0, 0.85, table_z))
+	_kit.add(room, _kit.box(1.8, 0.08, 0.9), WOOD.darkened(0.2), Vector3(0, 0.26, table_z))
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			_kit.add(room, _kit.cyl(0.06, 0.06, 0.5), WOOD.darkened(0.15),
-				Vector3(sx * 1.2, 0.27, table_z + sz * 0.62))
+			_kit.add(room, _kit.cyl(0.07, 0.07, 0.8), WOOD.darkened(0.15),
+				Vector3(sx * 0.92, 0.42, table_z + sz * 0.45))
 	# A mug and the remote on top.
-	_kit.add(room, _kit.cyl(0.09, 0.08, 0.16), Color(0.9, 0.3, 0.3), Vector3(-0.7, 0.68, table_z + 0.25))
-	_kit.add(room, _kit.box(0.12, 0.05, 0.28), Color(0.15, 0.15, 0.18), Vector3(0.7, 0.62, table_z - 0.2),
-		Vector3(0, 20, 0))
+	_kit.add(room, _kit.cyl(0.1, 0.09, 0.2), Color(0.9, 0.3, 0.3),
+		Vector3(-0.6, 0.99, table_z + 0.2))
+	_kit.add(room, _kit.box(0.14, 0.06, 0.32), Color(0.15, 0.15, 0.18),
+		Vector3(0.6, 0.93, table_z - 0.15), Vector3(0, 20, 0))
 
-	# A floor lamp by the couch, so the room reads warm.
-	var lamp_x := -8.4
-	var lamp_z := 1.2
-	_kit.add(room, _kit.cyl(0.35, 0.4, 0.08), WOOD.darkened(0.3), Vector3(lamp_x, 0.04, lamp_z))
-	_kit.add(room, _kit.cyl(0.05, 0.05, 3.0), Color(0.2, 0.18, 0.2), Vector3(lamp_x, 1.5, lamp_z))
-	_kit.add(room, _kit.cyl(0.18, 0.55, 0.6), Color(1.0, 0.9, 0.7), Vector3(lamp_x, 3.0, lamp_z),
-		Vector3.ZERO, Vector3.ONE, 1.6)
+	# A floor lamp beside the couch, so the corner reads warm.
+	var lamp_pos := Vector3(-2.8, 0.0, 1.5)
+	_kit.add(room, _kit.cyl(0.24, 0.28, 0.07), WOOD.darkened(0.3),
+		lamp_pos + Vector3(0, 0.035, 0))
+	_kit.add(room, _kit.cyl(0.035, 0.035, 3.0), Color(0.2, 0.18, 0.2),
+		lamp_pos + Vector3(0, 1.55, 0))
+	_kit.add(room, _kit.cyl(0.2, 0.6, 0.7), Color(1.0, 0.9, 0.7),
+		lamp_pos + Vector3(0, 3.1, 0), Vector3.ZERO, Vector3.ONE, 1.5)
 
 	var lamp_light := OmniLight3D.new()
-	lamp_light.position = Vector3(lamp_x, 2.9, lamp_z)
+	lamp_light.position = lamp_pos + Vector3(0, 3.0, 0)
 	lamp_light.light_color = Color(1.0, 0.85, 0.6)
 	lamp_light.light_energy = 2.0
 	lamp_light.omni_range = 11.0
 	room.add_child(lamp_light)
 
-	# Solid floor and walls, with the doorway and the archway left open...
+	# Solid floor, ceiling and the two solid walls; the walls with ways through
+	# them bring their own collision, triangle for triangle.
 	_solid(Vector3(HALL_X * 2.0, 0.4, HALL_Z * 2.0), Vector3(0, -0.2, 0))
-	_solid(Vector3(HALL_X * 2.0, WALL_H, 0.4), Vector3(0, WALL_H / 2.0, -HALL_Z))
-	_solid(Vector3(0.4, WALL_H, HALL_Z * 2.0), Vector3(HALL_X, WALL_H / 2.0, 0))
+	_solid(Vector3(HALL_X * 2.0, WALL_H, WALL_T), Vector3(0, WALL_H / 2.0, -HALL_Z))
+	_solid(Vector3(WALL_T, WALL_H, HALL_Z * 2.0), Vector3(HALL_X, WALL_H / 2.0, 0))
+	_solid(Vector3(HALL_X * 2.0, 0.3, HALL_Z * 2.0), Vector3(0, WALL_H + 0.15, 0))
+	# The couch he can climb: seat, back and arms are separate bodies, so he can
+	# land on the seat rather than on the back's height everywhere.
+	_solid(Vector3(4.4, 0.9, 1.9), Vector3(0, 0.45, couch_z))
+	_solid(Vector3(4.3, 1.02, 0.55), Vector3(0, 1.19, couch_z + 0.665))
 	for side in [-1.0, 1.0]:
-		_solid(Vector3(0.4, WALL_H, side_len), Vector3(-HALL_X, WALL_H / 2.0, side * side_mid))
-		_solid(Vector3(front_len, WALL_H, 0.4), Vector3(side * front_mid, WALL_H / 2.0, HALL_Z))
-	# ...and the furniture he can bump into.
-	_solid(Vector3(3.8, 1.4, 2.0), Vector3(0, 0.7, 1.0))
-	_solid(Vector3(2.8, 0.6, 1.6), Vector3(0, 0.3, table_z))
-	_solid(Vector3(4.6, 0.95, 1.0), Vector3(0, 0.47, -HALL_Z + 1.05))
+		_solid(Vector3(0.45, 0.62, 1.9), Vector3(side * 1.975, 0.99, couch_z))
+	# The table, the sideboard and the screen he can stand on.
+	_solid(Vector3(2.2, 0.9, 1.2), Vector3(0, 0.45, table_z))
+	_solid(Vector3(3.6, 1.22, 1.0), Vector3(0, 0.61, board_z))
+	_solid(Vector3(3.35, 1.95, 0.16), Vector3(0, 2.2, board_z + 0.1))
+	_solid_cyl(0.3, 3.4, Vector3(lamp_pos.x, 1.7, lamp_pos.z))
 
 
 ## The kitchen, through the doorway in the living room's left wall: a tiled floor,
@@ -645,110 +717,165 @@ func _build_kitchen(house: Node3D) -> void:
 	var paint := Color(0.98, 0.84, 0.74)
 	var far_x := -HALL_X - KITCHEN_W           # -23, the kitchen's outer wall
 	var mid_x := -HALL_X - KITCHEN_W / 2.0     # -18, the middle of the floor
+	var far_in := far_x + WALL_T / 2.0         # -22.85, the inner face
+	var side_in := KITCHEN_Z - WALL_T / 2.0    # 6.85, the inner face of the ends
 
 	# A flagstone floor, and a ceiling of its own.
 	_kit.add(room, _kit.box(KITCHEN_W, 0.2, KITCHEN_Z * 2.0), TILE, Vector3(mid_x, -0.1, 0))
 	for i in range(1, int(KITCHEN_W)):
 		_kit.add(room, _kit.box(0.04, 0.01, KITCHEN_Z * 2.0), TILE.darkened(0.2),
 			Vector3(-HALL_X - i, 0.005, 0))
+	# The cross lines stop a centimetre inside the floor's own edge: run flush to
+	# it, their end faces would lie in the wall's plane at the doorway.
+	# The cross lines sit two millimetres lower than the long ones: where they
+	# cross, two tops in one plane would shimmer over every fourth flagstone.
 	for i in range(-int(KITCHEN_Z) + 1, int(KITCHEN_Z)):
-		_kit.add(room, _kit.box(KITCHEN_W, 0.01, 0.04), TILE.darkened(0.2),
-			Vector3(mid_x, 0.005, i))
-	_kit.add(room, _kit.box(KITCHEN_W + 0.2, 0.3, KITCHEN_Z * 2.0 + 0.2), CEILING,
+		_kit.add(room, _kit.box(KITCHEN_W - 0.02, 0.008, 0.04), TILE.darkened(0.2),
+			Vector3(mid_x, 0.004, i))
+	# It stops at the wall's centre line rather than reaching through it: a
+	# ceiling that ran past x = -HALL_X would lie in the same two planes as the
+	# living room's slab and shimmer against it from below.
+	_kit.add(room, _kit.box(KITCHEN_W, 0.3, KITCHEN_Z * 2.0 + 0.3), CEILING,
 		Vector3(mid_x, WALL_H + 0.15, 0))
 
 	# Three walls of its own; the fourth is the living room wall with the doorway.
-	_kit.add(room, _kit.box(0.2, WALL_H, KITCHEN_Z * 2.0), paint, Vector3(far_x, WALL_H / 2.0, 0))
+	_kit.add(room, _kit.box(WALL_T, WALL_H, KITCHEN_Z * 2.0), paint,
+		Vector3(far_x, WALL_H / 2.0, 0))
 	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(KITCHEN_W, WALL_H, 0.2), paint,
+		_kit.add(room, _kit.box(KITCHEN_W, WALL_H, WALL_T), paint,
 			Vector3(mid_x, WALL_H / 2.0, side * KITCHEN_Z))
-	_kit.add(room, _kit.box(0.1, 0.4, KITCHEN_Z * 2.0), WOOD, Vector3(far_x + 0.15, 0.2, 0))
+	# As in the living room: the far board stops short of the side boards so no
+	# two tops meet in one plane.
+	var k_side := side_in - 0.04                      # 6.81, the boards' inner face
+	var k_near := -(HALL_X - WALL_T / 2.0)            # -12.85, the living wall's face
+	_kit.add(room, _kit.box(0.04, 0.4, k_side * 2.0), WOOD, Vector3(far_in + 0.02, 0.2, 0))
 	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(KITCHEN_W, 0.4, 0.1), WOOD,
-			Vector3(mid_x, 0.2, side * (KITCHEN_Z - 0.15)))
+		_kit.add(room, _kit.box(k_near - (far_in + 0.04), 0.4, 0.04), WOOD,
+			Vector3((far_in + 0.04 + k_near) / 2.0, 0.2, side * k_side))
 
-	# A window over the sink, so the kitchen has light of its own.
-	_kit.add(room, _kit.box(0.14, 3.0, 3.4), WOOD, Vector3(far_x + 0.1, 3.9, 0.0))
-	_kit.add(room, _kit.box(0.06, 2.6, 3.0), Color(1.0, 0.97, 0.8),
-		Vector3(far_x + 0.16, 3.9, 0.0), Vector3.ZERO, Vector3.ONE, 1.1)
-	_kit.add(room, _kit.box(0.08, 0.09, 3.0), WOOD, Vector3(far_x + 0.2, 3.9, 0.0))
-	_kit.add(room, _kit.box(0.08, 2.6, 0.09), WOOD, Vector3(far_x + 0.2, 3.9, 0.0))
-	_kit.add(room, _kit.box(0.34, 0.14, 3.5), WOOD, Vector3(far_x + 0.24, 2.35, 0.0))
+	# A window over the sink, so the kitchen has light of its own: the sill just
+	# above the worktop, the head above the wall cupboard.
+	var win_y := 3.3
+	_kit.add(room, _kit.box(0.14, 2.4, 3.2), WOOD, Vector3(far_in - 0.03, win_y, 0.0))
+	_kit.add(room, _kit.box(0.06, 2.1, 2.8), Color(1.0, 0.97, 0.8),
+		Vector3(far_in + 0.02, win_y, 0.0), Vector3.ZERO, Vector3.ONE, 1.1)
+	_kit.add(room, _kit.box(0.08, 0.14, 2.82), WOOD, Vector3(far_in + 0.07, win_y, 0.0))
+	_kit.add(room, _kit.box(0.10, 2.12, 0.14), WOOD, Vector3(far_in + 0.085, win_y, 0.0))
+	_kit.add(room, _kit.box(0.07, 0.17, 3.54), WOOD,
+		Vector3(far_in + 0.035, win_y + 1.285, 0.0))
+	for side in [-1.0, 1.0]:
+		_kit.add(room, _kit.box(0.07, 2.4, 0.17), WOOD,
+			Vector3(far_in + 0.035, win_y, side * 1.685))
+	_kit.add(room, _kit.box(0.22, 0.14, 3.5), WOOD, Vector3(far_in + 0.11, win_y - 1.27, 0.0))
 
 	var window_light := OmniLight3D.new()
-	window_light.position = Vector3(far_x + 1.2, 4.0, 0.0)
+	window_light.position = Vector3(far_in + 1.2, 4.2, 0.0)
 	window_light.light_color = Color(1.0, 0.95, 0.85)
 	window_light.light_energy = 1.2
 	window_light.omni_range = 9.0
 	room.add_child(window_light)
 
-	# The counter run along the outer wall, with the sink and its tap.
-	var counter_x := far_x + 0.55
-	_kit.add(room, _kit.box(1.1, 0.9, 8.0), Color(0.45, 0.32, 0.24),
-		Vector3(counter_x, 0.45, -1.0))
-	_kit.add(room, _kit.box(1.22, 0.08, 8.2), STONE, Vector3(counter_x, 0.94, -1.0))
-	_kit.add(room, _kit.box(0.9, 0.04, 1.1), STEEL, Vector3(counter_x, 0.98, 1.0))
-	_kit.add(room, _kit.cyl(0.05, 0.05, 0.9), STEEL, Vector3(far_x + 0.28, 1.42, 1.0))
-	_kit.add(room, _kit.box(0.3, 0.07, 0.07), STEEL, Vector3(far_x + 0.42, 1.87, 1.0))
-	# Cupboard doors under it, and a couple of handles.
-	for i in 3:
+	# The counter run along the outer wall: a 0.6 m deep worktop on the scale
+	# key, so 1.2 m deep and 1.86 m to the top, with the sink under the window.
+	var counter_x := far_in + 0.6      # -22.25, the carcase's centre
+	_kit.add(room, _kit.box(1.2, 1.5, 8.0), Color(0.45, 0.32, 0.24),
+		Vector3(counter_x, 1.05, -1.0))
+	_kit.add(room, _kit.box(1.0, 0.3, 8.0), Color(0.3, 0.2, 0.15),
+		Vector3(counter_x - 0.1, 0.15, -1.0))
+	_kit.add(room, _kit.box(1.3, 0.06, 8.2), STONE, Vector3(counter_x, 1.83, -1.0))
+	_kit.add(room, _kit.box(0.9, 0.04, 1.1), STEEL, Vector3(counter_x, 1.87, 0.8))
+	_kit.add(room, _kit.cyl(0.05, 0.05, 0.9), STEEL, Vector3(far_in + 0.3, 2.31, 0.8))
+	_kit.add(room, _kit.box(0.34, 0.07, 0.07), STEEL, Vector3(far_in + 0.42, 2.72, 0.8))
+	# Doors under it, and a handle on each.
+	for i in 4:
+		var door_z := -3.9 + float(i) * 1.95
+		_kit.add(room, _kit.box(0.05, 1.35, 1.9), Color(0.42, 0.29, 0.21),
+			Vector3(far_in + 1.22, 1.05, door_z))
 		_kit.add(room, _kit.box(0.06, 0.06, 0.3), GOLD,
-			Vector3(counter_x + 0.58, 0.62, -3.0 + i * 2.0))
-	# A cupboard on the wall beyond the window.
-	_kit.add(room, _kit.box(0.7, 1.0, 2.4), Color(0.45, 0.32, 0.24),
-		Vector3(far_x + 0.4, 3.5, -4.0))
+			Vector3(far_in + 1.26, 1.55, door_z + 0.7))
+	# A cupboard on the wall beyond the window, above the worktop.
+	_kit.add(room, _kit.box(0.7, 1.4, 2.4), Color(0.45, 0.32, 0.24),
+		Vector3(far_in + 0.35, 3.64, -4.0))
+	for side in [-1.0, 1.0]:
+		_kit.add(room, _kit.box(0.04, 1.2, 1.1), Color(0.42, 0.29, 0.21),
+			Vector3(far_in + 0.72, 3.64, -4.0 + side * 0.55))
+		# The handle stops short of the door's edge: an end face run out to it
+		# would lie in the door's own face plane and shimmer along that edge.
+		_kit.add(room, _kit.box(0.05, 0.05, 0.26), GOLD,
+			Vector3(far_in + 0.76, 3.05, -4.0 + side * 0.92))
 
-	# The fridge at the far end.
-	_kit.add(room, _kit.box(1.2, 2.4, 1.1), Color(0.88, 0.9, 0.92),
-		Vector3(far_x + 0.7, 1.2, 5.4))
-	_kit.add(room, _kit.box(1.24, 0.05, 1.14), Color(0.7, 0.72, 0.75),
-		Vector3(far_x + 0.7, 1.65, 5.4))
-	_kit.add(room, _kit.box(0.1, 0.7, 0.1), Color(0.6, 0.62, 0.65),
-		Vector3(far_x + 1.28, 1.15, 5.0))
+	# The fridge at the far end: a 0.9 m fridge on the scale key, 3.6 m tall.
+	var fridge_x := far_in + 0.7
+	_kit.add(room, _kit.box(1.4, 3.6, 1.8), Color(0.88, 0.9, 0.92),
+		Vector3(fridge_x, 1.8, 5.4))
+	_kit.add(room, _kit.box(1.44, 0.05, 1.84), Color(0.7, 0.72, 0.75),
+		Vector3(fridge_x, 2.62, 5.4))
+	_kit.add(room, _kit.box(0.09, 0.9, 0.1), Color(0.6, 0.62, 0.65),
+		Vector3(far_in + 1.42, 2.98, 5.0))
+	_kit.add(room, _kit.box(0.09, 0.9, 0.1), Color(0.6, 0.62, 0.65),
+		Vector3(far_in + 1.42, 1.55, 5.0))
 
-	# A small table with two stools, under a pendant.
-	var table_pos := Vector3(far_x + 5.0, 0.0, 1.0)
-	_kit.add(room, _kit.cyl(1.1, 1.1, 0.08), WOOD, table_pos + Vector3(0, 0.8, 0))
-	_kit.add(room, _kit.cyl(0.14, 0.22, 0.78), WOOD.darkened(0.2),
-		table_pos + Vector3(0, 0.39, 0))
-	_kit.add(room, _kit.cyl(0.44, 0.5, 0.06), WOOD.darkened(0.2),
+	# A small table with two stools, under a pendant: a 0.75 m table on the scale
+	# key, with the shade one table's height above it.
+	var table_pos := Vector3(far_x + 5.0, 0.0, 1.0)   # -18, 1
+	_kit.add(room, _kit.cyl(0.8, 0.8, 0.08), WOOD, table_pos + Vector3(0, 1.46, 0))
+	_kit.add(room, _kit.cyl(0.12, 0.2, 1.42), WOOD.darkened(0.2),
+		table_pos + Vector3(0, 0.73, 0))
+	_kit.add(room, _kit.cyl(0.42, 0.48, 0.06), WOOD.darkened(0.2),
 		table_pos + Vector3(0, 0.03, 0))
 	for side in [-1.0, 1.0]:
-		var stool := table_pos + Vector3(side * 1.7, 0.0, 0.0)
-		_kit.add(room, _kit.cyl(0.32, 0.32, 0.1), TEAL.darkened(0.2), stool + Vector3(0, 0.5, 0))
-		_kit.add(room, _kit.cyl(0.07, 0.09, 0.5), WOOD.darkened(0.25), stool + Vector3(0, 0.25, 0))
-	_kit.add(room, _kit.cyl(0.04, 0.04, 2.2), Color(0.2, 0.18, 0.2),
-		table_pos + Vector3(0, 5.9, 0))
-	_kit.add(room, _kit.cyl(0.16, 0.46, 0.42), Color(1.0, 0.9, 0.7),
-		table_pos + Vector3(0, 4.7, 0), Vector3.ZERO, Vector3.ONE, 1.6)
+		var stool := table_pos + Vector3(side * 1.5, 0.0, 0.0)
+		_kit.add(room, _kit.cyl(0.35, 0.35, 0.1), TEAL.darkened(0.2),
+			stool + Vector3(0, 0.85, 0))
+		_kit.add(room, _kit.cyl(0.07, 0.1, 0.8), WOOD.darkened(0.25),
+			stool + Vector3(0, 0.4, 0))
+	_kit.add(room, _kit.cyl(0.03, 0.03, 3.5), Color(0.2, 0.18, 0.2),
+		table_pos + Vector3(0, 5.25, 0))
+	_kit.add(room, _kit.cyl(0.16, 0.44, 0.6), Color(1.0, 0.9, 0.7),
+		table_pos + Vector3(0, 3.3, 0), Vector3.ZERO, Vector3.ONE, 1.6)
 
 	var pendant := OmniLight3D.new()
-	pendant.position = table_pos + Vector3(0, 4.3, 0)
+	pendant.position = table_pos + Vector3(0, 3.1, 0)
 	pendant.light_color = Color(1.0, 0.88, 0.68)
 	pendant.light_energy = 2.0
 	pendant.omni_range = 12.0
 	room.add_child(pendant)
 
-	# Solid floor, walls and furniture.
+	# A soft fill over the doorway end, so the half away from the table is not
+	# left in shadow now that the pendant hangs at table height.
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(-HALL_X - 2.6, 5.2, 0.0)
+	fill.light_color = Color(1.0, 0.92, 0.8)
+	fill.light_energy = 1.2
+	fill.omni_range = 16.0
+	room.add_child(fill)
+
+	# Solid floor, ceiling, walls and furniture.
 	_solid(Vector3(KITCHEN_W, 0.4, KITCHEN_Z * 2.0), Vector3(mid_x, -0.2, 0))
-	_solid(Vector3(0.4, WALL_H, KITCHEN_Z * 2.0), Vector3(far_x, WALL_H / 2.0, 0))
+	_solid(Vector3(KITCHEN_W + 0.3, 0.3, KITCHEN_Z * 2.0 + 0.3),
+		Vector3(mid_x, WALL_H + 0.15, 0))
+	_solid(Vector3(WALL_T, WALL_H, KITCHEN_Z * 2.0), Vector3(far_x, WALL_H / 2.0, 0))
 	for side in [-1.0, 1.0]:
-		_solid(Vector3(KITCHEN_W, WALL_H, 0.4), Vector3(mid_x, WALL_H / 2.0, side * KITCHEN_Z))
-	_solid(Vector3(1.2, 0.95, 8.2), Vector3(counter_x, 0.47, -1.0))
-	_solid(Vector3(1.3, 2.4, 1.2), Vector3(far_x + 0.7, 1.2, 5.4))
-	_solid(Vector3(2.2, 0.8, 2.2), Vector3(table_pos.x, 0.4, table_pos.z))
+		_solid(Vector3(KITCHEN_W, WALL_H, WALL_T), Vector3(mid_x, WALL_H / 2.0, side * KITCHEN_Z))
+	_solid(Vector3(1.3, 1.86, 8.2), Vector3(counter_x, 0.93, -1.0))
+	_solid(Vector3(1.44, 3.6, 1.84), Vector3(fridge_x, 1.8, 5.4))
+	_solid_cyl(0.8, 1.5, Vector3(table_pos.x, 0.75, table_pos.z))
+	for side in [-1.0, 1.0]:
+		_solid_cyl(0.35, 0.9, Vector3(table_pos.x + side * 1.5, 0.45, table_pos.z))
 
 
 ## The entry hall beyond the archway: a runner down the middle, coat hooks on one
-## wall, and the front door with a transom over it on the other.
+## wall, and the front door with its transom on the other.
 func _build_entry(house: Node3D) -> void:
 	var room := Node3D.new()
 	room.name = "Entry"
 	house.add_child(room)
 	var paint := Color(0.98, 0.84, 0.74)
-	var half := ENTRY_W / 2.0          # 4.5, each side wall
-	var far := HALL_Z + ENTRY_D        # 20, the front wall
-	var mid := HALL_Z + ENTRY_D / 2.0  # 16, the middle of the hall
+	var half := ENTRY_W / 2.0            # 4.5, each side wall
+	var far := HALL_Z + ENTRY_D          # 20, the front wall
+	var mid := HALL_Z + ENTRY_D / 2.0    # 16, the middle of the hall
+	var far_in := far - WALL_T / 2.0     # 19.85
+	var side_in := half - WALL_T / 2.0   # 4.35
 
 	# Wood floor and ceiling, matching the living room.
 	_kit.add(room, _kit.box(ENTRY_W, 0.2, ENTRY_D), Color(0.7, 0.46, 0.27),
@@ -756,48 +883,60 @@ func _build_entry(house: Node3D) -> void:
 	for z in range(int(HALL_Z) + 1, int(far)):
 		_kit.add(room, _kit.box(ENTRY_W, 0.01, 0.04), Color(0.5, 0.3, 0.15),
 			Vector3(0, 0.005, z))
-	_kit.add(room, _kit.box(ENTRY_W + 0.2, 0.3, ENTRY_D + 0.2), CEILING,
+	# Its far edge stops at z = HALL_Z, the front wall's centre line, for the
+	# same reason the kitchen's stops at the side wall's.
+	_kit.add(room, _kit.box(ENTRY_W + 0.3, 0.3, ENTRY_D), CEILING,
 		Vector3(0, WALL_H + 0.15, mid))
 	# A runner down the middle.
 	_kit.add(room, _kit.box(2.4, 0.03, 5.4), Color(0.55, 0.2, 0.3), Vector3(0, 0.02, 15.4))
 	_kit.add(room, _kit.box(1.9, 0.035, 4.9), Color(0.95, 0.78, 0.4), Vector3(0, 0.025, 15.4))
 
-	# Side walls, and the front wall with the door standing in it.
+	# Side walls, and the front wall with the door and transom cut through it.
 	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(0.2, WALL_H, ENTRY_D), paint,
+		_kit.add(room, _kit.box(WALL_T, WALL_H, ENTRY_D), paint,
 			Vector3(side * half, WALL_H / 2.0, mid))
-	var front_len := half - FRONT_DOOR_W / 2.0           # 3.1, each side of the door
-	var front_mid := (half + FRONT_DOOR_W / 2.0) / 2.0   # and where each one centres
+	var door_opening := FRONT_DOOR_H + TRANSOM_H   # 5.7, the leaf plus its transom
+	_opening_wall(room, Vector3(ENTRY_W, WALL_H, WALL_T),
+		Rect2(0.0, 0.0, FRONT_DOOR_W, door_opening), 0.0, paint,
+		Vector3(0.0, 0.0, far), 0.0)
+	_cased_opening(room, Vector3(0.0, 0.0, far), 180.0, FRONT_DOOR_W, door_opening)
+	var front_len := half - FRONT_DOOR_W / 2.0 - 0.02    # 2 cm short of the casing
+	var front_mid := (FRONT_DOOR_W / 2.0 + 0.02 + half) / 2.0
+	# The side boards stop at the inner face of the front boards, as in the living
+	# room, so no two tops lie in one plane.
+	var side_stop := far_in - 0.04
+	var side_from := mid - ENTRY_D / 2.0
 	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(front_len, WALL_H, 0.2), paint,
-			Vector3(side * front_mid, WALL_H / 2.0, far))
-	_kit.add(room, _kit.box(FRONT_DOOR_W, WALL_H - FRONT_DOOR_H, 0.2), paint,
-		Vector3(0, (WALL_H + FRONT_DOOR_H) / 2.0, far))
-	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(0.1, 0.4, ENTRY_D), WOOD, Vector3(side * (half - 0.15), 0.2, mid))
-		_kit.add(room, _kit.box(front_len, 0.4, 0.1), WOOD,
-			Vector3(side * front_mid, 0.2, far - 0.15))
+		_kit.add(room, _kit.box(0.04, 0.4, side_stop - side_from), WOOD,
+			Vector3(side * (side_in - 0.02), 0.2, (side_from + side_stop) / 2.0))
+		_kit.add(room, _kit.box(front_len, 0.4, 0.04), WOOD,
+			Vector3(side * front_mid, 0.2, far_in - 0.02))
 
-	# The front door: panelled, with a brass knob and knocker, and a transom
-	# over it letting the street light in.
-	var door_z := far - 0.12
-	_kit.add(room, _kit.box(FRONT_DOOR_W, FRONT_DOOR_H, 0.16), DOOR_RED,
-		Vector3(0, FRONT_DOOR_H / 2.0, door_z))
+	# The front door: panelled, with a brass knob and knocker, hung in the
+	# opening cut for it, and a transom bar with glazing over the leaf.
+	var door_z := far - 0.1        # 19.9, centred in the reveal
+	_kit.add(room, _kit.box(2.76, FRONT_DOOR_H - 0.02, 0.16), DOOR_RED,
+		Vector3(0, (FRONT_DOOR_H - 0.02) / 2.0, door_z))
 	for side in [-1.0, 1.0]:
 		for row in 2:
-			_kit.add(room, _kit.box(0.9, 1.2, 0.06), DOOR_RED.darkened(0.18),
-				Vector3(side * 0.62, 1.1 + row * 1.9, door_z - 0.1))
-	_kit.add(room, _kit.sphere(0.1), GOLD, Vector3(1.05, 2.4, door_z - 0.16))
-	_kit.add(room, _kit.torus(0.06, 0.12), GOLD, Vector3(-0.75, 3.0, door_z - 0.16),
+			_kit.add(room, _kit.box(0.9, 1.2, 0.05), DOOR_RED.darkened(0.18),
+				Vector3(side * 0.6, 1.05 + row * 1.75, door_z - 0.09))
+	_kit.add(room, _kit.sphere(0.11), GOLD, Vector3(1.1, 1.95, door_z - 0.14))
+	_kit.add(room, _kit.torus(0.06, 0.13), GOLD, Vector3(-0.7, 3.0, door_z - 0.14),
 		Vector3(90, 0, 0))
-	_kit.add(room, _kit.box(2.2, 0.7, 0.06), Color(1.0, 0.97, 0.8),
-		Vector3(0, 5.4, far - 0.06), Vector3.ZERO, Vector3.ONE, 1.0)
-	_kit.add(room, _kit.box(2.4, 0.1, 0.12), WOOD, Vector3(0, 5.02, far - 0.12))
-	_kit.add(room, _kit.box(0.08, 0.7, 0.1), WOOD, Vector3(0, 5.4, far - 0.12))
-	_kit.add(room, _kit.box(2.2, 0.03, 1.2), Color(0.35, 0.22, 0.18), Vector3(0, 0.02, far - 1.3))
+	_kit.add(room, _kit.box(2.78, 0.22, WALL_T), WOOD,
+		Vector3(0.0, FRONT_DOOR_H + 0.09, far))
+	_kit.add(room, _kit.box(2.76, 0.68, 0.05), Color(1.0, 0.97, 0.8),
+		Vector3(0.0, FRONT_DOOR_H + 0.55, far), Vector3.ZERO, Vector3.ONE, 1.0)
+	for x in [-0.9, 0.0, 0.9]:
+		_kit.add(room, _kit.box(0.06, 0.70, 0.08), WOOD,
+			Vector3(x, FRONT_DOOR_H + 0.55, far))
+	# A mat inside the door.
+	_kit.add(room, _kit.box(2.4, 0.03, 1.2), Color(0.35, 0.22, 0.18),
+		Vector3(0, 0.02, far - 1.28))
 
 	var street := OmniLight3D.new()
-	street.position = Vector3(0, 4.6, far - 0.9)
+	street.position = Vector3(0, 5.0, far - 1.1)
 	street.light_color = Color(0.75, 0.82, 1.0)
 	street.light_energy = 0.9
 	street.omni_range = 6.0
@@ -806,40 +945,253 @@ func _build_entry(house: Node3D) -> void:
 	# A little table by the door, with a lamp and a bowl for keys.
 	var table_x := -3.4
 	var table_z := 14.4
-	_kit.add(room, _kit.box(1.0, 0.08, 0.6), WOOD, Vector3(table_x, 0.85, table_z))
+	_kit.add(room, _kit.box(1.0, 0.08, 0.6), WOOD, Vector3(table_x, 1.46, table_z))
 	for side in [-1.0, 1.0]:
-		_kit.add(room, _kit.box(0.08, 0.8, 0.08), WOOD.darkened(0.2),
-			Vector3(table_x + side * 0.4, 0.42, table_z))
-	_kit.add(room, _kit.cyl(0.16, 0.2, 0.1), GOLD, Vector3(table_x + 0.25, 0.94, table_z - 0.1))
-	_kit.add(room, _kit.cyl(0.03, 0.03, 0.34), STEEL, Vector3(table_x - 0.2, 1.06, table_z + 0.1))
-	_kit.add(room, _kit.cyl(0.1, 0.26, 0.36), Color(1.0, 0.9, 0.7),
-		Vector3(table_x - 0.2, 1.32, table_z + 0.1), Vector3.ZERO, Vector3.ONE, 1.4)
+		for row in [-1.0, 1.0]:
+			_kit.add(room, _kit.box(0.08, 1.42, 0.08), WOOD.darkened(0.2),
+				Vector3(table_x + side * 0.4, 0.71, table_z + row * 0.2))
+	_kit.add(room, _kit.cyl(0.16, 0.2, 0.1), GOLD, Vector3(table_x + 0.25, 1.55, table_z - 0.1))
+	_kit.add(room, _kit.cyl(0.03, 0.03, 0.5), STEEL, Vector3(table_x - 0.2, 1.79, table_z + 0.1))
+	_kit.add(room, _kit.cyl(0.18, 0.3, 0.5), Color(1.0, 0.9, 0.7),
+		Vector3(table_x - 0.2, 2.15, table_z + 0.1), Vector3.ZERO, Vector3.ONE, 1.4)
 
 	# Coat hooks on the other wall, with a coat on one.
-	_kit.add(room, _kit.box(0.12, 0.14, 1.8), WOOD, Vector3(half - 0.16, 3.0, 16.0))
-	for i in 3:
-		_kit.add(room, _kit.cyl(0.03, 0.03, 0.18), GOLD,
-			Vector3(half - 0.26, 2.98, 15.4 + i * 0.6), Vector3(0, 0, 90))
-	_kit.add(room, _kit.box(0.14, 1.1, 0.6), Color(0.3, 0.36, 0.55),
-		Vector3(half - 0.34, 2.32, 16.0))
+	_kit.add(room, _kit.box(0.14, 0.16, 2.0), WOOD, Vector3(side_in - 0.07, 3.2, 16.0))
+	for i in 4:
+		_kit.add(room, _kit.cyl(0.03, 0.03, 0.2), GOLD,
+			Vector3(side_in - 0.2, 3.18, 15.2 + i * 0.55), Vector3(0, 0, 90))
+	_kit.add(room, _kit.box(0.16, 1.2, 0.65), Color(0.3, 0.36, 0.55),
+		Vector3(side_in - 0.3, 2.4, 16.2))
 
 	# A ceiling light, so the hall is warm under the cool of the transom.
-	_kit.add(room, _kit.cyl(0.5, 0.55, 0.18), Color(1.0, 0.95, 0.85),
-		Vector3(0, 6.55, 16.0), Vector3.ZERO, Vector3.ONE, 1.2)
+	_kit.add(room, _kit.cyl(0.45, 0.5, 0.22), Color(1.0, 0.95, 0.85),
+		Vector3(0, 6.7, 16.0), Vector3.ZERO, Vector3.ONE, 1.2)
 	var entry_light := OmniLight3D.new()
-	entry_light.position = Vector3(0, 6.2, 16.0)
+	entry_light.position = Vector3(0, 6.3, 16.0)
 	entry_light.light_color = Color(1.0, 0.9, 0.75)
 	entry_light.light_energy = 1.8
 	entry_light.omni_range = 14.0
 	room.add_child(entry_light)
 
-	# Solid floor and walls; the front door is shut, so it is solid too.
+	# Solid floor, ceiling and side walls; the front wall is the mesh with the
+	# door's opening in it, and the shut door, its bar and the glazing fill that
+	# opening, so nothing walks out through it.
 	_solid(Vector3(ENTRY_W, 0.4, ENTRY_D), Vector3(0, -0.2, mid))
+	_solid(Vector3(ENTRY_W + 0.3, 0.3, ENTRY_D + 0.3), Vector3(0, WALL_H + 0.15, mid))
 	for side in [-1.0, 1.0]:
-		_solid(Vector3(0.4, WALL_H, ENTRY_D), Vector3(side * half, WALL_H / 2.0, mid))
-		_solid(Vector3(front_len, WALL_H, 0.4), Vector3(side * front_mid, WALL_H / 2.0, far))
-	_solid(Vector3(FRONT_DOOR_W, FRONT_DOOR_H, 0.4), Vector3(0, FRONT_DOOR_H / 2.0, far))
-	_solid(Vector3(1.0, 0.9, 0.6), Vector3(table_x, 0.45, table_z))
+		_solid(Vector3(WALL_T, WALL_H, ENTRY_D), Vector3(side * half, WALL_H / 2.0, mid))
+	_solid(Vector3(2.7, FRONT_DOOR_H + 0.2, WALL_T), Vector3(0, (FRONT_DOOR_H + 0.2) / 2.0, far))
+	_solid(Vector3(2.7, TRANSOM_H, WALL_T),
+		Vector3(0, FRONT_DOOR_H + TRANSOM_H / 2.0, far))
+	_solid(Vector3(1.0, 1.5, 0.6), Vector3(table_x, 0.75, table_z))
+
+
+# ------------------------------------------------------------- wall building --
+
+## A wall with a way through it, built as one mesh: both faces, the wall's own
+## edges, and the jamb, head and reveal of the opening. `opening` packs (centre
+## x, sill, width, head) in the wall's own space - the wall standing on y = 0 and
+## running along x - and `arch` is the radius of a semicircular head sprung from
+## `head` (0 for a square-topped opening).
+##
+## Cutting the arch out of the wall is what makes the archway part of the wall:
+## there is no square hole for a ring of blocks to be dropped into, so there is
+## no gap at either corner of the one and no ring standing proud of the plaster.
+## The collision is the same triangles, so the reveal and the curve are solid
+## exactly where they are drawn.
+func _opening_wall(room: Node3D, size: Vector3, opening: Rect2, arch: float,
+		color: Color, pos: Vector3, yaw: float = 0.0) -> void:
+	var hw := size.x * 0.5
+	var h := size.y
+	var ht := size.z * 0.5
+	var cx := opening.position.x
+	var sill := opening.position.y
+	var ow := opening.size.x
+	var head := opening.size.y
+	var r := clampf(arch, 0.0, ow * 0.5)
+	var xl := cx - ow * 0.5
+	var xr := cx + ow * 0.5
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# Both faces: the strips either side of the opening, the field under the sill
+	# if there is one, and the field over the head - which follows the arc column
+	# by column, so the curve is the wall's own edge.
+	for z in [-ht, ht]:
+		var face := Vector3(0.0, 0.0, signf(z))
+		_quad(st, Vector3(-hw, 0.0, z), Vector3(xl, 0.0, z),
+			Vector3(xl, h, z), Vector3(-hw, h, z), face)
+		_quad(st, Vector3(xr, 0.0, z), Vector3(hw, 0.0, z),
+			Vector3(hw, h, z), Vector3(xr, h, z), face)
+		if sill > 0.0:
+			_quad(st, Vector3(xl, 0.0, z), Vector3(xr, 0.0, z),
+				Vector3(xr, sill, z), Vector3(xl, sill, z), face)
+		if r > 0.0:
+			var steps := 16
+			for i in steps:
+				var x0 := xl + ow * float(i) / float(steps)
+				var x1 := xl + ow * float(i + 1) / float(steps)
+				var y0 := head + sqrt(maxf(r * r - pow(x0 - cx, 2.0), 0.0))
+				var y1 := head + sqrt(maxf(r * r - pow(x1 - cx, 2.0), 0.0))
+				_quad(st, Vector3(x0, y0, z), Vector3(x1, y1, z),
+					Vector3(x1, h, z), Vector3(x0, h, z), face)
+		else:
+			_quad(st, Vector3(xl, head, z), Vector3(xr, head, z),
+				Vector3(xr, h, z), Vector3(xl, h, z), face)
+
+	# The reveal, so the opening has the wall's thickness instead of a paper
+	# edge: two jambs, the head, and the sill if there is one.
+	_quad(st, Vector3(xl, 0.0, -ht), Vector3(xl, 0.0, ht),
+		Vector3(xl, head, ht), Vector3(xl, head, -ht), Vector3.RIGHT)
+	_quad(st, Vector3(xr, 0.0, ht), Vector3(xr, 0.0, -ht),
+		Vector3(xr, head, -ht), Vector3(xr, head, ht), Vector3.LEFT)
+	if r > 0.0:
+		var segs := 16
+		for i in segs:
+			var a0 := PI * (1.0 - float(i) / float(segs))
+			var a1 := PI * (1.0 - float(i + 1) / float(segs))
+			var p0 := Vector3(cx + cos(a0) * r, head + sin(a0) * r, -ht)
+			var p1 := Vector3(cx + cos(a1) * r, head + sin(a1) * r, -ht)
+			var mid := (a0 + a1) * 0.5
+			_quad(st, p0, p1, p1 + Vector3(0.0, 0.0, ht * 2.0),
+				p0 + Vector3(0.0, 0.0, ht * 2.0),
+				Vector3(-cos(mid), -sin(mid), 0.0))
+	else:
+		_quad(st, Vector3(xl, head, -ht), Vector3(xr, head, -ht),
+			Vector3(xr, head, ht), Vector3(xl, head, ht), Vector3.DOWN)
+	if sill > 0.0:
+		_quad(st, Vector3(xl, sill, ht), Vector3(xr, sill, ht),
+			Vector3(xr, sill, -ht), Vector3(xl, sill, -ht), Vector3.UP)
+
+	# The wall's two ends are closed, so nothing sees the back of a face at the
+	# corner. Its top and bottom are left open: they would lie exactly in the
+	# ceiling and floor planes and shimmer against them, and neither can be
+	# seen from inside a room.
+	_quad(st, Vector3(-hw, 0.0, -ht), Vector3(-hw, 0.0, ht),
+		Vector3(-hw, h, ht), Vector3(-hw, h, -ht), Vector3.LEFT)
+	_quad(st, Vector3(hw, 0.0, ht), Vector3(hw, 0.0, -ht),
+		Vector3(hw, h, -ht), Vector3(hw, h, ht), Vector3.RIGHT)
+
+	var mesh := st.commit()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var m := _kit.mat(color)
+	# One panel is seen from both rooms, so both of its faces draw; the normals
+	# are set per quad, so each side lights as it should.
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation_degrees.y = yaw
+	room.add_child(mi)
+
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var tris := mesh.create_trimesh_shape() as ConcavePolygonShape3D
+	# A concave shape only collides with its front faces unless told otherwise.
+	# A wall is solid from both rooms it divides, so both sides collide.
+	tris.backface_collision = true
+	shape.shape = tris
+	body.add_child(shape)
+	body.position = pos
+	body.rotation_degrees.y = yaw
+	add_child(body)
+
+
+## The joinery round a square opening: a wood lining through the reveal, and a
+## flat casing on both faces. It is built in the opening's own frame - centred on
+## the floor, +z out through the face - so the same call dresses a doorway from
+## either side.
+func _cased_opening(room: Node3D, at: Vector3, yaw: float, width: float,
+		height: float) -> void:
+	var frame := Node3D.new()
+	frame.position = at
+	frame.rotation_degrees.y = yaw
+	room.add_child(frame)
+	var hw := width * 0.5
+	var ht := WALL_T * 0.5
+	var casing := 0.18      # the face trim: a 0.09 m board on the scale key
+	var lining := 0.04      # the wood inside the reveal
+	# The lining is set a centimetre into the wall, so its outer face is buried in
+	# the plaster instead of lying in the same plane as the wall's own jamb.
+	# The jambs run a centimetre into the floor: the lining's foot and the
+	# casing's foot would otherwise share the floor's plane, and the two of them
+	# face the same way, so they would shimmer where they overlap.
+	for side in [-1.0, 1.0]:
+		_kit.add(frame, _kit.box(lining, height, WALL_T + 0.01), WOOD,
+			Vector3(side * (hw - lining * 0.5 + 0.01), height * 0.5 - 0.01, 0.0))
+	# The head lining butts between the jamb linings rather than over them: laid
+	# across them, their faces would share both planes and flicker.
+	_kit.add(frame, _kit.box(width - lining * 2.0 + 0.02, lining, WALL_T + 0.01), WOOD,
+		Vector3(0.0, height - lining * 0.5 + 0.01, 0.0))
+	# The casing bites a centimetre into the opening, as the arch's does: run out
+	# to the reveal, its inner face would lie in the reveal's own plane and the
+	# two would shimmer along the jambs and the head.
+	for side in [-1.0, 1.0]:
+		var face: float = side * (ht + 0.02)
+		# The jamb butts under the head rather than running up past it: crossed,
+		# their two front faces would share a plane where they overlap.
+		for s in [-1.0, 1.0]:
+			_kit.add(frame, _kit.box(casing, height - 0.01, 0.06), WOOD,
+				Vector3(s * (hw - 0.01 + casing * 0.5), (height - 0.01) * 0.5, face))
+		_kit.add(frame, _kit.box(width + casing * 2.0, casing, 0.06), WOOD,
+			Vector3(0.0, height - 0.01 + casing * 0.5, face))
+
+
+## The arch's casing on one face of the wall: a band that follows the curve, a
+## leg down each jamb and a keystone at the crown. It is built in the arch's own
+## frame (centred on the floor, +z out through the face), so the band is a true
+## offset of the curve instead of a row of blocks stood on top of it.
+func _arch_casing(room: Node3D, radius: float, spring: float, width: float,
+		proud: float, color: Color, at: Vector3, yaw: float) -> void:
+	var frame := Node3D.new()
+	frame.position = at
+	frame.rotation_degrees.y = yaw
+	room.add_child(frame)
+
+	# The casing bites a centimetre into the opening. Its inner face must not lie
+	# on the reveal's own surface, or the two would flicker all along the arch.
+	var inner := radius - 0.01
+	var outer := radius + width
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 20
+	for i in segs:
+		var a0 := PI * (1.0 - float(i) / float(segs))
+		var a1 := PI * (1.0 - float(i + 1) / float(segs))
+		var in0 := Vector3(cos(a0) * inner, spring + sin(a0) * inner, 0.0)
+		var in1 := Vector3(cos(a1) * inner, spring + sin(a1) * inner, 0.0)
+		var out0 := Vector3(cos(a0) * outer, spring + sin(a0) * outer, 0.0)
+		var out1 := Vector3(cos(a1) * outer, spring + sin(a1) * outer, 0.0)
+		var mid := (a0 + a1) * 0.5
+		var radial := Vector3(cos(mid), sin(mid), 0.0)
+		var face := Vector3(0.0, 0.0, proud)
+		_quad(st, in0 + face, out0 + face, out1 + face, in1 + face, Vector3.BACK)
+		_quad(st, in0, in1, in1 + face, in0 + face, -radial)
+		_quad(st, out1, out0, out0 + face, out1 + face, radial)
+	var band := MeshInstance3D.new()
+	band.mesh = st.commit()
+	var m := _kit.mat(color)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	band.material_override = m
+	frame.add_child(band)
+
+	# The legs and the keystone are the same wood at the band's two ends; the
+	# legs run from the band's inner radius out to its outer one.
+	for side in [-1.0, 1.0]:
+		_kit.add(frame, _kit.box(outer - inner, spring, proud), WOOD,
+			Vector3(side * (inner + (outer - inner) * 0.5), spring * 0.5, proud * 0.5))
+	_kit.add(frame, _kit.box(width * 1.6, width * 2.0, proud * 1.6), WOOD,
+		Vector3(0.0, spring + radius + width * 0.5, proud * 0.8))
+
+
+## One quad of a panel, with its own normal: the panels are flat-shaded, so every
+## corner stays crisp and no face borrows a neighbour's lighting.
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
+		n: Vector3) -> void:
+	for v: Vector3 in [a, b, c, a, c, d]:
+		st.set_normal(n)
+		st.add_vertex(v)
 
 
 func _solid(size: Vector3, pos: Vector3) -> void:
@@ -848,6 +1200,20 @@ func _solid(size: Vector3, pos: Vector3) -> void:
 	var box := BoxShape3D.new()
 	box.size = size
 	shape.shape = box
+	body.position = pos
+	body.add_child(shape)
+	add_child(body)
+
+
+## A round body for round furniture, so a table or a stool stops him at its edge
+## instead of at the corners of a box round it.
+func _solid_cyl(radius: float, height: float, pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = radius
+	cyl.height = height
+	shape.shape = cyl
 	body.position = pos
 	body.add_child(shape)
 	add_child(body)

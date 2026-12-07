@@ -27,7 +27,8 @@ extends CharacterBody3D
 ## and bites that land inside that blink cost nothing.
 ##
 ## Files: player.gd, player.tscn, mittens.gd, mittens.tscn, input_actions.gd,
-## and vfx/slash/ (the procedural claw arc and its presets).
+## slash_sfx.gd (the synthesised swipe) and vfx/slash/ (the procedural claw arc
+## and its presets).
 
 signal jumped
 signal double_jumped
@@ -60,6 +61,7 @@ const ENEMY_GROUP := &"enemy"
 # The strike draws the procedural slash from vfx/slash/ - one instance, reused.
 const SLASH_SCENE := preload("res://vfx/slash/SlashEffect.tscn")
 const SlashPresets := preload("res://vfx/slash/slash_presets.gd")
+const SLASH_SFX := preload("res://slash_sfx.gd")
 
 const CAM_DISTANCE := 6.2
 const CAM_HEIGHT := 1.5
@@ -84,6 +86,7 @@ var _looked := 0.0  # degrees the player has turned the camera
 var _hurt_time := 0.0  # seconds of bite invulnerability left
 var _claw_shape: BoxShape3D
 var _slash: SlashEffect
+var _slash_sfx: AudioStreamPlayer
 
 @onready var _mittens: Mittens = $Mittens
 @onready var _camera: Camera3D = $Camera3D
@@ -100,6 +103,8 @@ func _ready() -> void:
 	_claw_shape = BoxShape3D.new()
 	_claw_shape.size = Vector3(CLAW_WIDTH, CLAW_HEIGHT, CLAW_REACH)
 	_build_slash()
+	_slash_sfx = SLASH_SFX.make_player()
+	add_child(_slash_sfx)
 	_place_camera(false)  # no physics query before the first frame
 
 
@@ -206,11 +211,6 @@ func take_damage(from: Vector3) -> void:
 	hurt.emit()
 
 
-## Whether a bite would register right now, for anything that wants to check.
-func is_hurt() -> bool:
-	return _hurt_time > 0.0
-
-
 func _jump() -> void:
 	if is_on_floor():
 		velocity.y = JUMP_SPEED
@@ -244,12 +244,14 @@ func _on_strike_finished() -> void:
 
 # --------------------------------------------------------------- claw strike --
 
-## The moment the paw is out: draw the slash and sweep the claw box.
+## The moment the paw is out: draw the slash, sweep the claw box, and let the
+## swipe be heard.
 func _strike() -> void:
 	# In front of him, along the same +Z the claw box sweeps; the left paw
 	# mirrors the sweep so the two swings cut opposite ways.
 	_slash.play(_mittens.to_global(Vector3(0.0, CLAW_Y, 0.35)),
 		_mittens.global_basis.z.normalized(), _strike_side != 0)
+	SLASH_SFX.play(_slash_sfx)
 	for target in _claw_targets():
 		struck.emit(target)
 
